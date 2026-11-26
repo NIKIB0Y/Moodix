@@ -1,0 +1,547 @@
+/* =====================================================================
+   Halo Design Framework — Web / Electron / Tauri / WebView implementation
+   Source of truth: ../tokens/tokens.json
+   ===================================================================== */
+
+/* Inter is bundled locally (@fontsource-variable/inter) so the desktop app works offline. */
+
+/* ---------- 1. Tokens ---------- */
+:root {
+  /* color — light */
+  --halo-canvas: #ffffff;
+  --halo-surface: #ffffff;
+  --halo-surface-2: #f5f5f7;
+  --halo-surface-3: #ebebf0;
+  --halo-label: #000000;
+  --halo-label-heading: #1d1d1f;
+  --halo-label-2: #6e6e73;
+  --halo-label-3: #8e8e93;
+  --halo-label-4: #c7c7cc;
+  --halo-separator: rgba(60, 60, 67, 0.12);
+  --halo-fill: rgba(120, 120, 128, 0.12);
+  --halo-display-from: #0b0b0b;
+  --halo-display-to: #8a8a8e;
+  --halo-glass: rgba(255, 255, 255, 0.55);
+  --halo-canvas-muted: #f4f4f4;
+  --halo-card-fill: #f7f7f8;
+  --halo-row-fill: #f5f5f5;
+  --halo-metric: #8e8e93;
+  --halo-success: #4ee167;
+  --halo-neg-bg: #ffe3e8; --halo-neg-fg: #f0284a;
+  --halo-pos-bg: #ddfbe6; --halo-pos-fg: #2bc45a;
+  --halo-viz-negative: #e80000; --halo-viz-line: #5aa9e6;
+  --halo-viz-a1: #f35f96; --halo-viz-a2: #c9ff77; --halo-viz-a3: #7df9fb;
+  --halo-viz-sleep: #645ad8; --halo-viz-work: #42ea50;
+  /* orb (mood) palette: core → rim */
+  --orb-1: #2836f5; --orb-2: #2a67e5; --orb-3: #30c8a3; --orb-4: #1fff61; --orb-5: #e8f542;
+
+  /* mood accent (swap with [data-mood]) */
+  --halo-accent: #0a6cff;
+  --halo-accent-glow: #4fb3ff;
+  --halo-on-accent: #ffffff;
+
+  /* type */
+  --halo-font: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, Cantarell, system-ui, sans-serif;
+  --halo-font-mono: "JetBrains Mono", "SF Mono", "Cascadia Code", "Roboto Mono", monospace;
+  --halo-font-features: "cv11", "ss01", "ss03";
+
+  /* spacing (4px grid) */
+  --halo-s1: 2px;  --halo-s2: 4px;  --halo-s3: 8px;  --halo-s4: 12px;
+  --halo-s5: 16px; --halo-s6: 20px; --halo-s7: 24px; --halo-s8: 32px;
+  --halo-s9: 40px; --halo-s10: 48px; --halo-s11: 64px; --halo-s12: 96px;
+
+  /* radius */
+  --halo-r-xs: 6px; --halo-r-sm: 10px; --halo-r-md: 14px;
+  --halo-r-lg: 22px; --halo-r-xl: 28px; --halo-r-pill: 9999px;
+
+  /* shadow — the signature halo */
+  --halo-shadow-card:
+    0 0 1px rgba(0, 0, 0, 0.04),
+    0 2px 6px rgba(0, 0, 0, 0.04),
+    0 10px 40px rgba(0, 0, 0, 0.07);
+  --halo-shadow-floating:
+    0 0 1px rgba(0, 0, 0, 0.05),
+    0 8px 20px rgba(0, 0, 0, 0.06),
+    0 24px 64px rgba(0, 0, 0, 0.10);
+  --halo-shadow-control:
+    0 1px 2px rgba(0, 0, 0, 0.10),
+    0 3px 8px rgba(0, 0, 0, 0.06);
+
+  /* motion */
+  --halo-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --halo-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* spring approximated with linear() — stiffness 195, damping 24 */
+  --halo-spring: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 15.5%, 0.938 20.7%, 1.017 25%, 1.045 29.4%, 1.042 33.3%, 1.007 45.4%, 0.996 56.1%, 1);
+  --halo-fast: 180ms;
+  --halo-base: 320ms;
+  --halo-slow: 520ms;
+
+  /* density: touch (default) */
+  --halo-control-h: 50px;
+  --halo-fs-display: 48px;  --halo-lh-display: 52px;
+  --halo-fs-large: 34px;    --halo-lh-large: 41px;
+  --halo-fs-title1: 28px;   --halo-lh-title1: 34px;
+  --halo-fs-title2: 22px;   --halo-lh-title2: 28px;
+  --halo-fs-title3: 20px;   --halo-lh-title3: 25px;
+  --halo-fs-body: 17px;     --halo-lh-body: 22px;
+  --halo-fs-callout: 16px;  --halo-lh-callout: 21px;
+  --halo-fs-sub: 15px;      --halo-lh-sub: 20px;
+  --halo-fs-foot: 13px;     --halo-lh-foot: 18px;
+  --halo-fs-cap: 12px;      --halo-lh-cap: 16px;
+
+  color-scheme: light;
+}
+
+/* Desktop density — Windows / Linux / macOS pointer apps */
+[data-density="desktop"] {
+  --halo-control-h: 32px;
+  --halo-fs-display: 40px;  --halo-lh-display: 44px;
+  --halo-fs-large: 26px;    --halo-lh-large: 32px;
+  --halo-fs-title1: 22px;   --halo-lh-title1: 26px;
+  --halo-fs-title2: 17px;   --halo-lh-title2: 22px;
+  --halo-fs-title3: 15px;   --halo-lh-title3: 20px;
+  --halo-fs-body: 14px;     --halo-lh-body: 18px;
+  --halo-fs-callout: 13px;  --halo-lh-callout: 17px;
+  --halo-fs-sub: 12px;      --halo-lh-sub: 16px;
+  --halo-fs-foot: 11px;     --halo-lh-foot: 14px;
+  --halo-fs-cap: 10px;      --halo-lh-cap: 13px;
+}
+
+/* Moods */
+[data-mood="green"]  { --halo-accent: #1fb141; --halo-accent-glow: #62ff75; --orb-1:#30c8a3; --orb-2:#1fff61; --orb-3:#9bff5a; --orb-4:#c9ff77; --orb-5:#f5e642; }
+[data-mood="red"]    { --halo-accent: #e5163a; --halo-accent-glow: #ff3b5c; --orb-1:#d81b0c; --orb-2:#f0381a; --orb-3:#ff6a2b; --orb-4:#ff9a3a; --orb-5:#ffc23a; }
+[data-mood="blue"]   { --halo-accent: #0a6cff; --halo-accent-glow: #4fb3ff; --orb-1:#2836f5; --orb-2:#2a67e5; --orb-3:#30c8a3; --orb-4:#1fff61; --orb-5:#e8f542; }
+[data-mood="purple"] { --halo-accent: #9e2889; --halo-accent-glow: #b00de6; --orb-1:#4b3fd0; --orb-2:#645ad8; --orb-3:#8a6df0; --orb-4:#c08bf5; --orb-5:#f5a3d8; }
+[data-mood="orange"] { --halo-accent: #f06a00; --halo-accent-glow: #ff9f0a; --orb-1:#f06a00; --orb-2:#ff9f0a; --orb-3:#ffc23a; --orb-4:#f5e642; --orb-5:#c9ff77; }
+
+/* Dark */
+[data-theme="dark"] {
+  --halo-canvas: #000000;
+  --halo-surface: #1c1c1e;
+  --halo-surface-2: #111113;
+  --halo-surface-3: #2c2c2e;
+  --halo-label: #ffffff;
+  --halo-label-heading: #f5f5f7;
+  --halo-label-2: #98989f;
+  --halo-label-3: #6e6e73;
+  --halo-label-4: #48484a;
+  --halo-separator: rgba(84, 84, 88, 0.6);
+  --halo-fill: rgba(120, 120, 128, 0.36);
+  --halo-display-from: #ffffff;
+  --halo-display-to: #8e8e93;
+  --halo-glass: rgba(28, 28, 30, 0.55);
+  --halo-canvas-muted: #0a0a0a;
+  --halo-card-fill: #1c1c1e;
+  --halo-row-fill: #1c1c1e;
+  --halo-metric: #98989f;
+  --halo-success: #30d158;
+  --halo-neg-bg: #3a1219; --halo-neg-fg: #ff5c73;
+  --halo-pos-bg: #0f2e19; --halo-pos-fg: #4ee167;
+  --halo-shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 10px 40px rgba(0, 0, 0, 0.5);
+  --halo-shadow-floating: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 24px 64px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+
+/* ---------- 2. Base ---------- */
+.halo, .halo * { box-sizing: border-box; }
+.halo {
+  margin: 0;
+  background: var(--halo-canvas);
+  color: var(--halo-label);
+  font-family: var(--halo-font);
+  font-feature-settings: var(--halo-font-features);
+  font-optical-sizing: auto;
+  font-size: var(--halo-fs-body);
+  line-height: var(--halo-lh-body);
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Continuous corners where supported (Chromium 139+); plain radius elsewhere */
+@supports (corner-shape: superellipse(2)) {
+  .halo-card, .halo-notification, .halo-btn, .halo-field,
+  .halo-list, .halo-segmented, .halo-window { corner-shape: superellipse(1.6); }
+  .halo-icon { --icon-r: 0.3; corner-shape: superellipse(1.5); }
+}
+
+/* ---------- 3. Typography ---------- */
+.halo-display {
+  font-size: var(--halo-fs-display);
+  line-height: var(--halo-lh-display);
+  font-weight: 400;
+  letter-spacing: -0.035em;
+  background: linear-gradient(90deg, var(--halo-display-from), var(--halo-display-to));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.halo-large-title { font-size: var(--halo-fs-large);  line-height: var(--halo-lh-large);  font-weight: 700; letter-spacing: -0.025em; color: var(--halo-label-heading); }
+.halo-title1      { font-size: var(--halo-fs-title1); line-height: var(--halo-lh-title1); font-weight: 700; letter-spacing: -0.02em;  color: var(--halo-label-heading); }
+.halo-title2      { font-size: var(--halo-fs-title2); line-height: var(--halo-lh-title2); font-weight: 600; letter-spacing: -0.015em; color: var(--halo-label-heading); }
+.halo-title3      { font-size: var(--halo-fs-title3); line-height: var(--halo-lh-title3); font-weight: 600; letter-spacing: -0.012em; }
+.halo-headline    { font-size: var(--halo-fs-body);   line-height: var(--halo-lh-body);   font-weight: 600; letter-spacing: -0.01em; }
+.halo-body        { font-size: var(--halo-fs-body);   line-height: var(--halo-lh-body);   font-weight: 400; }
+.halo-callout     { font-size: var(--halo-fs-callout);line-height: var(--halo-lh-callout); }
+.halo-subheadline { font-size: var(--halo-fs-sub);    line-height: var(--halo-lh-sub); }
+.halo-footnote    { font-size: var(--halo-fs-foot);   line-height: var(--halo-lh-foot); letter-spacing: 0; }
+.halo-caption     { font-size: var(--halo-fs-cap);    line-height: var(--halo-lh-cap);  letter-spacing: 0; }
+.halo-secondary   { color: var(--halo-label-2); }
+.halo-tertiary    { color: var(--halo-label-3); }
+.halo-tabular     { font-variant-numeric: tabular-nums; }
+
+/* ---------- 4. Surfaces ---------- */
+.halo-card {
+  background: var(--halo-surface);
+  border-radius: var(--halo-r-lg);
+  box-shadow: var(--halo-shadow-card);
+  padding: var(--halo-s6);
+}
+.halo-card--floating { box-shadow: var(--halo-shadow-floating); }
+
+.halo-glass {
+  background: var(--halo-glass);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+}
+
+/* Depth of field (stacked background content) */
+.halo-depth-mid { filter: blur(4px);  opacity: 0.75; transform: scale(0.98); }
+.halo-depth-far { filter: blur(10px); opacity: 0.45; transform: scale(0.95); }
+
+/* ---------- 5. App icon (squircle) ---------- */
+.halo-icon {
+  --size: 38px;
+  width: var(--size); height: var(--size);
+  border-radius: calc(var(--size) * var(--icon-r, 0.2237));
+  display: grid; place-items: center;
+  flex: none;
+  color: #fff;
+  background: var(--halo-accent);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+.halo-icon svg { width: 58%; height: 58%; }
+
+/* ---------- 6. Notification / toast (the hero component) ---------- */
+.halo-notification {
+  display: flex; align-items: center; gap: var(--halo-s4);
+  width: min(100%, 360px);
+  min-height: 64px;
+  padding: 12px 14px;
+  background: var(--halo-surface);
+  border-radius: var(--halo-r-lg);
+  box-shadow: var(--halo-shadow-card);
+  font-size: 15px; line-height: 19px; letter-spacing: -0.01em;
+}
+.halo-notification__text { flex: 1; min-width: 0; }
+.halo-notification__title { font-weight: 600; color: var(--halo-label); }
+.halo-notification__body  { color: var(--halo-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.halo-notification__time  { align-self: flex-start; margin-top: 2px; font-size: 13px; color: var(--halo-label-2); }
+
+/* enter animation */
+@keyframes halo-drop-in {
+  from { opacity: 0; transform: translateY(-14px) scale(0.96); filter: blur(6px); }
+  to   { opacity: 1; transform: none; filter: none; }
+}
+.halo-enter { animation: halo-drop-in var(--halo-slow) var(--halo-spring) both; }
+
+/* ---------- 7. Buttons ---------- */
+.halo-btn {
+  --h: var(--halo-control-h);
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--halo-s3);
+  height: var(--h);
+  padding: 0 calc(var(--h) * 0.45);
+  border: 0; border-radius: var(--halo-r-md);
+  font: inherit; font-weight: 600; letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: transform var(--halo-fast) var(--halo-ease), opacity var(--halo-fast) var(--halo-ease), background-color var(--halo-fast) var(--halo-ease);
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.halo-btn:active { transform: scale(0.97); opacity: 0.8; }
+.halo-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--halo-accent) 45%, transparent); outline-offset: 2px; }
+.halo-btn--filled { background: var(--halo-accent); color: var(--halo-on-accent); }
+.halo-btn--filled:hover { background: color-mix(in srgb, var(--halo-accent) 90%, #000); }
+.halo-btn--tinted { background: color-mix(in srgb, var(--halo-accent) 14%, transparent); color: var(--halo-accent); }
+.halo-btn--gray   { background: var(--halo-fill); color: var(--halo-label); }
+.halo-btn--plain  { background: transparent; color: var(--halo-accent); font-weight: 500; padding: 0 var(--halo-s3); }
+.halo-btn--pill   { border-radius: var(--halo-r-pill); }
+.halo-btn--block  { width: 100%; }
+.halo-btn:disabled { opacity: 0.35; pointer-events: none; }
+
+/* ---------- 8. Switch ---------- */
+.halo-switch { position: relative; width: 51px; height: 31px; flex: none; }
+.halo-switch input { appearance: none; margin: 0; position: absolute; inset: 0; border-radius: 99px; background: var(--halo-surface-3); cursor: pointer; transition: background-color var(--halo-base) var(--halo-ease); }
+.halo-switch input:checked { background: var(--halo-success); }
+.halo-switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
+  background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.15), 0 3px 1px rgba(0,0,0,.06);
+  pointer-events: none; transition: transform var(--halo-base) var(--halo-spring);
+}
+.halo-switch:has(input:checked)::after { transform: translateX(20px); }
+[data-density="desktop"] .halo-switch { width: 38px; height: 22px; }
+[data-density="desktop"] .halo-switch::after { width: 18px; height: 18px; }
+[data-density="desktop"] .halo-switch:has(input:checked)::after { transform: translateX(16px); }
+
+/* ---------- 9. Segmented control ---------- */
+.halo-segmented { display: inline-flex; position: relative; padding: 2px; background: var(--halo-fill); border-radius: 9px; }
+.halo-segmented label { position: relative; }
+.halo-segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.halo-segmented span {
+  display: block; padding: 6px 16px; border-radius: 7px; font-size: var(--halo-fs-foot); font-weight: 500;
+  cursor: pointer; transition: background-color var(--halo-fast) var(--halo-ease), box-shadow var(--halo-fast) var(--halo-ease);
+}
+.halo-segmented input:checked + span { background: var(--halo-surface); box-shadow: var(--halo-shadow-control); font-weight: 600; }
+[data-theme="dark"] .halo-segmented input:checked + span { background: #636366; }
+
+/* ---------- 10. Inset grouped list ---------- */
+.halo-list { list-style: none; margin: 0; padding: 0; background: var(--halo-surface); border-radius: var(--halo-r-md); overflow: hidden; }
+.halo-list--on-gray { background: var(--halo-surface); }
+.halo-list li { display: flex; align-items: center; gap: var(--halo-s4); min-height: 44px; padding: 0 var(--halo-s5); position: relative; }
+.halo-list li + li::before { content: ""; position: absolute; top: 0; right: 0; left: calc(var(--halo-s5) + var(--inset, 0px)); height: 0.5px; background: var(--halo-separator); }
+.halo-list li.has-icon { --inset: 41px; }
+.halo-list li:active { background: var(--halo-surface-3); }
+.halo-list .halo-icon { --size: 29px; }
+.halo-list .grow { flex: 1; }
+.halo-list .chev { color: var(--halo-label-4); font-weight: 600; }
+.halo-section-header { padding: 0 var(--halo-s5) var(--halo-s2); font-size: var(--halo-fs-foot); color: var(--halo-label-2); text-transform: uppercase; letter-spacing: 0.02em; }
+[data-density="desktop"] .halo-list li { min-height: 32px; padding: 0 var(--halo-s4); }
+
+/* ---------- 11. Text field ---------- */
+.halo-field {
+  width: 100%; height: var(--halo-control-h); padding: 0 var(--halo-s4);
+  border: 0; border-radius: var(--halo-r-sm);
+  background: var(--halo-fill); color: var(--halo-label);
+  font: inherit;
+  outline: none;
+  transition: box-shadow var(--halo-fast) var(--halo-ease), background-color var(--halo-fast) var(--halo-ease);
+}
+.halo-field::placeholder { color: var(--halo-label-3); }
+.halo-field:focus { background: var(--halo-surface); box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--halo-accent) 35%, transparent), 0 0 0 1px var(--halo-accent); }
+
+/* ---------- 12. Mood ring / halo glow ---------- */
+.halo-glow {
+  box-shadow:
+    0 0 32px 0 color-mix(in srgb, var(--halo-accent-glow) 55%, transparent),
+    0 0 80px 0 color-mix(in srgb, var(--halo-accent-glow) 25%, transparent);
+}
+.halo-ring {
+  --size: 120px; --stroke: 22px;
+  width: var(--size); height: var(--size); border-radius: 50%;
+  border: var(--stroke) solid var(--halo-accent-glow);
+  transition: border-color var(--halo-slow) var(--halo-ease), box-shadow var(--halo-slow) var(--halo-ease);
+}
+
+/* ---------- 13. Window shell (sidebar + content) ---------- */
+.halo-window {
+  display: grid; grid-template-columns: 220px 1fr;
+  background: var(--halo-canvas);
+  border-radius: 12px;
+  box-shadow: var(--halo-shadow-floating);
+  overflow: hidden;
+}
+.halo-sidebar { background: var(--halo-surface-2); padding: var(--halo-s4) var(--halo-s3); }
+.halo-sidebar a {
+  display: flex; align-items: center; gap: var(--halo-s3);
+  padding: 6px var(--halo-s3); border-radius: 8px;
+  color: var(--halo-label); text-decoration: none; font-size: var(--halo-fs-callout);
+}
+.halo-sidebar a[aria-current="page"] { background: var(--halo-fill); font-weight: 600; }
+.halo-sidebar a svg { width: 18px; height: 18px; color: var(--halo-accent); }
+
+/* ---------- 14. Accessibility ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .halo *, .halo *::before, .halo *::after { animation: none !important; transition-duration: 1ms !important; }
+  .halo-depth-mid, .halo-depth-far { filter: none; }
+}
+@media (prefers-contrast: more) {
+  :root { --halo-label-2: #3a3a3c; --halo-separator: rgba(60,60,67,0.36); }
+  .halo-card, .halo-notification { box-shadow: 0 0 0 1px rgba(0,0,0,0.18), var(--halo-shadow-card); }
+}
+
+/* ---------- 15. Choreography (from the reference motion) ---------- */
+/* Notification stack: newest on top, older recede & peek out below */
+.halo-stack { position: relative; display: grid; }
+.halo-stack > * { grid-area: 1 / 1; transition: transform var(--halo-slow) var(--halo-spring), filter var(--halo-slow) var(--halo-ease), opacity var(--halo-slow) var(--halo-ease); }
+.halo-stack > [data-depth="1"] { transform: translateY(10px) scale(0.94); filter: blur(2px); opacity: 0.6; z-index: 1; }
+.halo-stack > [data-depth="2"] { transform: translateY(18px) scale(0.88); filter: blur(4px); opacity: 0.3; z-index: 0; }
+.halo-stack > [data-depth="0"] { z-index: 2; }
+.halo-stack > [data-depth="3"] { transform: translateY(22px) scale(0.84); opacity: 0; }
+
+/* Blur reveal — headline enters from blur, no movement */
+@keyframes halo-blur-in { from { opacity: 0; filter: blur(12px); } to { opacity: 1; filter: blur(0); } }
+.halo-blur-in { animation: halo-blur-in 700ms var(--halo-ease-out) both; }
+
+/* Word swap — "Not another [word] app" */
+.halo-swap { display: inline-grid; vertical-align: bottom; overflow: hidden; transition: width 420ms var(--halo-spring); padding-bottom: 0.08em; }
+.halo-swap > span { grid-area: 1 / 1; white-space: nowrap; transition: transform 420ms var(--halo-spring), filter 420ms var(--halo-ease), opacity 420ms var(--halo-ease); }
+.halo-swap > span[data-state="out"]  { transform: translateY(-60%); filter: blur(4px); opacity: 0; }
+.halo-swap > span[data-state="next"] { transform: translateY(60%);  filter: blur(4px); opacity: 0; }
+
+/* Wordmark / hero text gradient */
+.halo-wordmark {
+  font-weight: 600; letter-spacing: -0.03em;
+  background: linear-gradient(90deg, #6e6e6e, #111111 45%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+[data-theme="dark"] .halo-wordmark { background-image: linear-gradient(90deg, #8e8e93, #ffffff 45%); }
+
+/* Accent wipe — set --halo-wipe-to, toggle .is-wiping */
+.halo-wipe { background: linear-gradient(90deg, var(--halo-wipe-to, var(--halo-accent)) 50%, var(--halo-wipe-from, var(--halo-accent)) 50%); background-size: 200% 100%; background-position: 100% 0; }
+.halo-wipe.is-wiping { background-position: 0 0; transition: background-position 300ms var(--halo-ease); }
+
+/* =====================================================================
+   16. App UI components (from "The Mood App" reference)
+   ===================================================================== */
+
+/* Register orb colors so they can animate (mood morph) */
+@property --orb-1 { syntax: "<color>"; inherits: true; initial-value: #2836f5; }
+@property --orb-2 { syntax: "<color>"; inherits: true; initial-value: #2a67e5; }
+@property --orb-3 { syntax: "<color>"; inherits: true; initial-value: #30c8a3; }
+@property --orb-4 { syntax: "<color>"; inherits: true; initial-value: #1fff61; }
+@property --orb-5 { syntax: "<color>"; inherits: true; initial-value: #e8f542; }
+@property --orb-spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+
+/* ---- Mood orb: the hero ---- */
+.halo-orb {
+  --size: 160px;
+  position: relative; width: var(--size); aspect-ratio: 1;
+  transition: --orb-1 1.2s var(--halo-ease), --orb-2 1.2s var(--halo-ease), --orb-3 1.2s var(--halo-ease), --orb-4 1.2s var(--halo-ease), --orb-5 1.2s var(--halo-ease);
+}
+.halo-orb::before, .halo-orb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; }
+/* glow */
+.halo-orb::before {
+  inset: -14%;
+  background: radial-gradient(circle, var(--orb-4) 0 30%, transparent 68%);
+  filter: blur(calc(var(--size) * 0.1)); opacity: 0.45;
+}
+/* body: radial core + rotating conic rim, softened */
+.halo-orb::after {
+  background:
+    radial-gradient(circle at 34% 28%, rgba(255,255,255,0.55) 0 6%, transparent 22%),
+    radial-gradient(circle at 48% 46%, var(--orb-1) 0 12%, color-mix(in srgb, var(--orb-2) 80%, transparent) 26%, transparent 50%),
+    radial-gradient(circle at 50% 50%, transparent 0 58%, color-mix(in srgb, var(--orb-5) 85%, transparent) 78%, var(--orb-5) 100%),
+    conic-gradient(from var(--orb-spin), var(--orb-3), var(--orb-4), var(--orb-5), var(--orb-4), var(--orb-2), var(--orb-3));
+  filter: blur(calc(var(--size) * 0.012)) saturate(1.15);
+  box-shadow: inset 0 calc(var(--size) * -0.05) calc(var(--size) * 0.08) color-mix(in srgb, var(--orb-1) 45%, transparent),
+              inset 0 calc(var(--size) * 0.04) calc(var(--size) * 0.06) rgba(255,255,255,0.55);
+  animation: halo-orb-spin 12s linear infinite, halo-orb-wobble 6s ease-in-out infinite;
+}
+@keyframes halo-orb-spin { to { --orb-spin: 360deg; } }
+@keyframes halo-orb-wobble {
+  0%, 100% { border-radius: 50% 50% 50% 50% / 50% 50% 50% 50%; transform: rotate(0deg) scale(1); }
+  33% { border-radius: 52% 48% 47% 53% / 49% 53% 47% 51%; transform: rotate(4deg) scale(1.015); }
+  66% { border-radius: 48% 52% 53% 47% / 52% 47% 53% 48%; transform: rotate(-3deg) scale(0.99); }
+}
+
+/* ---- Filled widget card (in-app) ---- */
+.halo-widget {
+  background: var(--halo-card-fill);
+  border-radius: 24px;
+  padding: 16px 16px 14px;
+  display: grid; gap: 12px; align-content: start;
+}
+.halo-widget__head { display: flex; align-items: center; justify-content: space-between; }
+.halo-widget__title { font-size: 15px; font-weight: 500; letter-spacing: -0.01em; color: var(--halo-label-heading); }
+.halo-widget--white { background: var(--halo-surface); box-shadow: 0 0 0 1px rgba(0,0,0,0.035), var(--halo-shadow-card); }
+
+/* ---- Glass widget over photography ---- */
+.halo-glass-card {
+  background: var(--halo-glass);
+  -webkit-backdrop-filter: blur(40px) saturate(140%);
+  backdrop-filter: blur(40px) saturate(140%);
+  border-radius: 24px;
+  padding: 18px 20px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.15), inset 0 0 0 0.5px rgba(255,255,255,0.4);
+  display: grid; gap: 12px;
+  color: #000;
+}
+.halo-glass-card .halo-widget__title { font-size: 20px; font-weight: 500; color: #000; }
+.halo-photo { border-radius: 20px; overflow: hidden; background-size: cover; background-position: center; box-shadow: var(--halo-shadow-floating); }
+
+/* ---- Badge (delta pill) ---- */
+.halo-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.halo-badge--neg { background: var(--halo-neg-bg); color: var(--halo-neg-fg); }
+.halo-badge--pos { background: var(--halo-pos-bg); color: var(--halo-pos-fg); }
+
+/* ---- Metric: big number + small inline unit ---- */
+.halo-metric { font-size: 28px; line-height: 32px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--halo-metric); white-space: nowrap; }
+.halo-metric small { font-size: 12px; letter-spacing: 0; margin-left: 3px; color: inherit; }
+.halo-glass-card .halo-metric { color: #000; }
+.halo-metrics { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+[data-density="desktop"] .halo-metric { font-size: 22px; line-height: 26px; }
+
+/* ---- Chart primitives ---- */
+.halo-bars { display: flex; align-items: flex-end; justify-content: space-between; gap: 2px; height: 64px; }
+.halo-bars > i { flex: 1; max-width: 4px; border-radius: 2px; background: var(--halo-viz-negative); }
+.halo-activity { display: grid; gap: 6px; }
+.halo-activity > i { height: 9px; border-radius: 5px; }
+.halo-activity > i:nth-child(1) { background: var(--halo-viz-a1); }
+.halo-activity > i:nth-child(2) { background: var(--halo-viz-a2); }
+.halo-activity > i:nth-child(3) { background: var(--halo-viz-a3); }
+.halo-dots { display: grid; grid-template-columns: repeat(18, 1fr); gap: 7px; }
+.halo-dots > i { aspect-ratio: 1; border-radius: 2px; background: var(--halo-viz-work); }
+.halo-sleepwave { height: 48px; position: relative; filter: blur(6px); }
+.halo-sleepwave > i { position: absolute; inset: 0; background: var(--halo-viz-sleep); opacity: .55; }
+
+/* ---- Round icon button + avatar ---- */
+.halo-iconbtn {
+  position: relative; width: 40px; height: 40px; border-radius: 50%; border: 0;
+  display: grid; place-items: center; background: var(--halo-row-fill); color: var(--halo-label); cursor: pointer;
+  transition: transform var(--halo-fast) var(--halo-ease);
+}
+.halo-iconbtn:active { transform: scale(0.92); }
+.halo-iconbtn svg { width: 20px; height: 20px; }
+.halo-iconbtn[data-count]::after {
+  content: attr(data-count); position: absolute; top: 4px; right: 4px; min-width: 14px; height: 14px; padding: 0 3px;
+  border-radius: 7px; background: #ff3b30; color: #fff; font-size: 9px; font-weight: 700; line-height: 14px; text-align: center;
+}
+.halo-avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: linear-gradient(135deg, #d9c3b0, #8a6f5a); flex: none; }
+
+/* ---- Nav bar: round back button, centered title, round action ---- */
+.halo-navbar { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; gap: 8px; }
+.halo-navbar__title { text-align: center; font-size: 17px; font-weight: 500; letter-spacing: -0.01em; color: var(--halo-label-heading); }
+
+/* ---- Pill rows (separate, filled — not a grouped list) ---- */
+.halo-rows { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.halo-rows > li { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 0 16px; border-radius: 20px; background: var(--halo-row-fill); font-size: 16px; }
+.halo-rows > li .grow { flex: 1; }
+.halo-rows .halo-icon { --size: 40px; }
+[data-density="desktop"] .halo-rows > li { min-height: 48px; border-radius: 14px; font-size: 14px; }
+[data-density="desktop"] .halo-rows .halo-icon { --size: 28px; }
+
+/* ---- Floating pill tab bar ---- */
+.halo-tabbar {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px;
+  padding: 8px; border-radius: 32px;
+  background: color-mix(in srgb, var(--halo-surface) 85%, transparent);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.03), 0 8px 30px rgba(0,0,0,0.08);
+}
+.halo-tabbar button {
+  display: grid; justify-items: center; gap: 2px; padding: 6px 0; border: 0; border-radius: 24px; background: transparent;
+  color: var(--halo-label-3); font: inherit; font-size: 10px; font-weight: 500; cursor: pointer;
+  transition: background-color var(--halo-base) var(--halo-ease), color var(--halo-base) var(--halo-ease);
+}
+.halo-tabbar button svg { width: 22px; height: 22px; }
+.halo-tabbar button[aria-selected="true"] { background: var(--halo-row-fill); color: var(--halo-label-2); }
+
+/* ---- Pill buttons: white-on-gray and black ---- */
+.halo-btn--white { background: #fff; color: #000; font-weight: 500; box-shadow: 0 1px 2px rgba(0,0,0,0.06), 0 4px 14px rgba(0,0,0,0.05); }
+.halo-btn--dark  { background: #111; color: #fff; font-weight: 500; }
+[data-theme="dark"] .halo-btn--dark { background: #fff; color: #000; }
+[data-theme="dark"] .halo-btn--white { background: #2c2c2e; color: #fff; box-shadow: none; }
+.halo-btn--white, .halo-btn--dark { border-radius: var(--halo-r-pill); --h: 52px; }
+[data-density="desktop"] .halo-btn--white, [data-density="desktop"] .halo-btn--dark { --h: 36px; }
+
+/* ---- Wheel list (chapter picker) ---- */
+.halo-wheel { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 20px; letter-spacing: -0.015em; }
+.halo-wheel > li { color: var(--halo-label); opacity: 0.08; transition: opacity var(--halo-slow) var(--halo-ease), transform var(--halo-slow) var(--halo-spring); }
+.halo-wheel > li[data-d="0"] { opacity: 1; }
+.halo-wheel > li[data-d="1"] { opacity: 0.45; }
+.halo-wheel > li[data-d="2"] { opacity: 0.2; }
+
+/* ---- Blur out (scene exit) ---- */
+@keyframes halo-blur-out { to { opacity: 0; filter: blur(12px); } }
+.halo-blur-out { animation: halo-blur-out 600ms var(--halo-ease) both; }

@@ -1,0 +1,7 @@
+node_modules
+dist
+*.local
+moodix-garmin.json
+__pycache__
+.venv
+release
