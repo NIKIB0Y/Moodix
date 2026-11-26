@@ -7,15 +7,16 @@
 <p align="center">
   <b>Know your state before you trade.</b><br>
   Your Garmin health data and your crypto accounts, side by side.<br>
-  Encrypted on your computer. Synced over Tor. No account, no cloud, no telemetry.
+  On Linux and Android. Encrypted on your device. Synced over Tor. No account, no cloud, no telemetry.
 </p>
 
 <p align="center">
   <a href="https://github.com/NIKIB0Y/Moodix/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/download-Linux%20AppImage-1f6feb?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/NIKIB0Y/Moodix/releases/latest"><img alt="Download for Android" src="https://img.shields.io/badge/download-Android%20APK-1a7f37?style=for-the-badge&logo=android&logoColor=white"></a>
 </p>
 
 <p align="center">
-  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-30c8a3">
+  <img alt="Version 0.3.0" src="https://img.shields.io/badge/version-0.3.0-30c8a3">
   <img alt="Tor built in" src="https://img.shields.io/badge/Tor-built%20in-7d4698?logo=torproject&logoColor=white">
   <img alt="Vault: AES-256-GCM + scrypt" src="https://img.shields.io/badge/vault-AES--256--GCM%20%2B%20scrypt-2a67e5">
   <img alt="Leak-tested" src="https://img.shields.io/badge/network-leak--tested-1a7f37">
@@ -144,14 +145,14 @@ Prices for BTC, ETH, SOL and BNB come from Hyperliquid's public daily candles. W
 
 ## Install
 
-**Linux (x86_64).** Download `Moodix-0.2.0.AppImage` from the [latest release](https://github.com/NIKIB0Y/Moodix/releases/latest), then:
+**Linux (x86_64).** Download `Moodix-0.3.0.AppImage` from the [latest release](https://github.com/NIKIB0Y/Moodix/releases/latest), then:
 
 ```bash
-chmod +x Moodix-0.2.0.AppImage
+chmod +x Moodix-0.3.0.AppImage
 ```
 
 ```bash
-./Moodix-0.2.0.AppImage
+./Moodix-0.3.0.AppImage
 ```
 
 Optional: check the download against `SHA256SUMS` from the same release.
@@ -166,7 +167,20 @@ On first start you choose a password (there's no reset, by design), then connect
 
 ### Android
 
-The Android app is the same app: the same UI, and the same backend code (vault, network guard, Tor, Garmin, sync) on the same Node version as the desktop app, inside a small Java shell. Until there's a release, build it with the Android SDK and NDK r28+:
+**Android 8 or newer.** Download `Moodix-0.3.0-android-arm64.apk` from the [latest release](https://github.com/NIKIB0Y/Moodix/releases/latest) (almost every phone; `…-android-universal.apk` also covers x86_64 devices), open it and allow your browser or file manager to install apps when Android asks.
+
+It's the same app: the same UI, and the same backend (vault, network guard, Tor, Garmin, sync) on the same Node version as the desktop app. Before installing, you can check the APK is ours: its signing certificate's SHA-256 fingerprint is
+
+```
+BE:65:53:BB:F1:3A:EE:6A:F7:0E:9A:C2:C5:3B:44:39:3D:92:C8:03:3E:F8:5E:2C:AC:A2:66:87:D9:9F:AD:ED
+```
+
+(`apksigner verify --print-certs Moodix-0.3.0-android-arm64.apk`, or an app like AppVerifier). Updates are signed with the same key. Uninstalling deletes the vault with the app, so export an encrypted backup first.
+
+<details>
+<summary><b>Build the Android app yourself</b></summary>
+
+With the Android SDK and NDK r28+:
 
 ```bash
 tools/android/build-node.sh      # Node 24 for Android from the signed nodejs.org source (arm64 + x86_64, ~1 h once)
@@ -180,7 +194,9 @@ tools/android/fetch-tor.sh       # Tor's own Android build, checked against the 
 tools/android/build-apk.sh release   # → android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
 ```
 
-Release builds are signed with `MOODIX_KEYSTORE` when it's set, otherwise with the debug key. Keep using the same key for updates: Android only replaces an app signed with the same key, and uninstalling takes the vault with it (export a backup first).
+Release builds are signed with `MOODIX_KEYSTORE` (with `MOODIX_KEYSTORE_PASSWORD`) when it's set, otherwise with the debug key.
+
+</details>
 
 ### Build from source
 
@@ -286,7 +302,7 @@ No. Moodix shows patterns in your own data: how your body's state lined up with 
 - [x] Linux desktop app (AppImage) with built-in Tor
 - [x] Garmin: sleep, HRV, naps, SpO2, skin temperature, VO2 max, training
 - [x] Hyperliquid, dYdX, EVM, Bitcoin (xpub) and Solana
-- [ ] Android app: built and tested, release coming (same backend, same privacy guarantees)
+- [x] Android app (same backend, same privacy guarantees)
 - [ ] Windows
 
 ## For developers
