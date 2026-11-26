@@ -159,3 +159,37 @@ function fmtZ(z: number) {
   const s = z >= 0 ? "+" : "−";
   return `${s}${Math.abs(z).toFixed(1)}σ`;
 }
+
+/** Typical (index, stress-part score, energy) for each mood, for blending moods by closeness. */
+const MOOD_PROTO: Record<Mood, [number, number, number]> = {
+  calm: [78, 70, 70],
+  balanced: [60, 60, 60],
+  energised: [76, 52, 88],
+  stressed: [40, 32, 45],
+  low: [38, 65, 32],
+};
+
+export interface MoodShare { mood: Mood; w: number }
+
+/**
+ * How much of each mood a morning holds: the classified mood leads (at least 55 %), and the
+ * moods it's close to (by index, stress and energy) share the rest. Shares under 7 % are dropped.
+ * The orb mixes its colours in these proportions.
+ */
+export function moodMix(r: Readiness): MoodShare[] {
+  const part = (k: ReadinessPart["key"]) => r.parts.find((p) => p.key === k)?.score;
+  const s = r.score, st = part("stress") ?? 55, en = part("energy") ?? s;
+  const raw = MOOD_ORDER.map((mood) => {
+    const [ps, pst, pen] = MOOD_PROTO[mood];
+    const d2 = ((s - ps) / 9) ** 2 + ((st - pst) / 16) ** 2 + ((en - pen) / 18) ** 2;
+    return { mood, w: Math.exp(-d2 / 2) };
+  });
+  const total = raw.reduce((a, x) => a + x.w, 0) || 1;
+  const main = Math.max(0.55, (raw.find((x) => x.mood === r.mood)?.w ?? 0) / total);
+  const others = raw.filter((x) => x.mood !== r.mood);
+  const otherTotal = others.reduce((a, x) => a + x.w, 0);
+  const shares = [{ mood: r.mood, w: main }, ...others.map((x) => ({ mood: x.mood, w: otherTotal > 0 ? ((1 - main) * x.w) / otherTotal : 0 }))]
+    .filter((x) => x.mood === r.mood || x.w >= 0.07);
+  const sum = shares.reduce((a, x) => a + x.w, 0);
+  return shares.map((x) => ({ mood: x.mood, w: x.w / sum })).sort((a, b) => b.w - a.w);
+}

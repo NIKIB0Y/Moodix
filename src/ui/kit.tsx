@@ -1,19 +1,46 @@
-import type { CSSProperties, ReactNode } from "react";
-import { MOOD_META } from "../core/readiness";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { MOOD_META, type MoodShare } from "../core/readiness";
 import type { Mood } from "../core/types";
 import { Icon, type IconName } from "./icons";
+import { orbWeights, startOrb, type OrbRenderer } from "./orb";
 
-/* ---- Orb: the hero; its palette is the mood ---- */
-export function Orb({ mood, size = 160, label }: { mood?: Mood; size?: number; label?: string }) {
+/* ---- Orb: the hero; its colours are the mood, stirred in the mood's proportions ---- */
+export function Orb({ mood, mix, size = 160, label }: { mood?: Mood; mix?: MoodShare[]; size?: number; label?: string }) {
   const m = mood ? MOOD_META[mood] : undefined;
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const renderer = useRef<OrbRenderer | null>(null);
+  const [gl, setGl] = useState(false);
+  const key = mix?.map((x) => `${x.mood}:${x.w.toFixed(3)}`).join(",") ?? mood ?? "";
+  const weights = useMemo(() => orbWeights(mix, mood), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const r = startOrb(c, weights, { reducedMotion: reduced });
+    if (!r) return;
+    renderer.current = r;
+    setGl(true);
+    const fallback = () => { setGl(false); r.destroy(); renderer.current = null; };
+    c.addEventListener("orb-fallback", fallback);
+    return () => { c.removeEventListener("orb-fallback", fallback); r.destroy(); renderer.current = null; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { renderer.current?.setWeights(weights); }, [weights]);
+
+  const described = mix && mix.length > 1
+    ? `Mood: ${mix.map((x) => `${MOOD_META[x.mood].label} ${Math.round(x.w * 100)}%`).join(", ")}`
+    : m ? `Mood: ${m.label}` : "Mood orb";
   return (
     <div
-      className="halo-orb"
+      className={`halo-orb${gl ? " is-gl" : ""}`}
       data-mood={m?.orb}
       style={{ "--size": `${size}px` } as CSSProperties}
       role="img"
-      aria-label={label ?? (m ? `Mood: ${m.label}` : "Mood orb")}
-    />
+      aria-label={label ?? described}
+      title={mix && mix.length > 1 ? described.replace("Mood: ", "") : undefined}
+    >
+      <canvas ref={canvas} className="halo-orb__field" aria-hidden="true" />
+    </div>
   );
 }
 

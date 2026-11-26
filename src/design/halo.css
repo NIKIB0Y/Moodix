@@ -440,6 +440,10 @@
               inset 0 0 0 1px rgba(255,255,255,0.16);
   animation: halo-orb-spin 40s linear infinite, halo-orb-drift 26s ease-in-out infinite alternate, halo-orb-breathe 10s ease-in-out infinite;
 }
+/* The stirred colour field (WebGL). CSS clips it, so the edge is sharp at any render resolution. */
+.halo-orb__field { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; display: none; z-index: 1; }
+.halo-orb.is-gl .halo-orb__field { display: block; animation: halo-orb-breathe 10s ease-in-out infinite; }
+.halo-orb.is-gl::after { display: none; }
 @keyframes halo-orb-spin { to { --orb-spin: 360deg; } }
 @keyframes halo-orb-drift {
   0%   { --orb-ax: 43%; --orb-ay: 41%; --orb-bx: 66%; --orb-by: 66%; }
@@ -570,5 +574,5 @@
 /* Reduced motion: no breathing or turning, only the slow colour wash inside the orb. */
 @media (prefers-reduced-motion: reduce) {
   .halo-orb::after { animation: halo-orb-drift 26s ease-in-out infinite alternate; }
-  .halo-orb::before { animation: none; }
+  .halo-orb::before, .halo-orb.is-gl .halo-orb__field { animation: none; }
 }

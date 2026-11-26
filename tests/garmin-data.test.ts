@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyTraining, finish, newAccumulator, readActivities, readGarminJSON, readTrainingStatus } from "../src/importers/garmin";
-import { bodySignals, effectiveSleep, readinessFor } from "../src/core/readiness";
+import { bodySignals, effectiveSleep, moodMix, readinessFor } from "../src/core/readiness";
+import { orbWeights } from "../src/ui/orb";
 import { evaluateGuardrails, holdOffReason, type RuleContext } from "../src/core/guardrails";
 import { byDate, fillLevels, summarize } from "../src/core/metrics";
 import { trainingSummary } from "../src/core/training";
@@ -194,5 +195,24 @@ describe("demo data has the newer fields", () => {
     const map = byDate(demo.health);
     const sickDay = addDays("2026-11-26", -73);
     expect(bodySignals(sickDay, map).length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("the orb's mood mix", () => {
+  it("leads with the classified mood and shares the rest by closeness", () => {
+    const r = readinessFor("2026-11-26", history({}))!;
+    const mix = moodMix(r);
+    expect(mix[0].mood).toBe(r.mood);
+    expect(mix[0].w).toBeGreaterThanOrEqual(0.55);
+    expect(mix.reduce((s, x) => s + x.w, 0)).toBeCloseTo(1);
+    expect(mix.every((x) => x.w >= 0.07)).toBe(true);
+  });
+  it("turns a mix into colour weights that sum to 1, calm blue when there's no mood", () => {
+    const w = orbWeights([{ mood: "balanced", w: 0.7 }, { mood: "stressed", w: 0.3 }]);
+    expect(w).toHaveLength(25);
+    expect(w.reduce((s, x) => s + x, 0)).toBeCloseTo(1);
+    expect(w.slice(5, 10).reduce((s, x) => s + x, 0)).toBeCloseTo(0.7); // green palette
+    expect(w.slice(15, 20).reduce((s, x) => s + x, 0)).toBeCloseTo(0.3); // red palette
+    expect(orbWeights(undefined).slice(0, 5).reduce((s, x) => s + x, 0)).toBeCloseTo(1); // blue
   });
 });

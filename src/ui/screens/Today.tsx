@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useAnalytics } from "../../store/analytics";
 import { useStore } from "../../store/store";
 import { useActions, go } from "../actions";
-import { MOOD_META } from "../../core/readiness";
+import { MOOD_META, moodMix } from "../../core/readiness";
 import { METRICS, formatMetric, type TrendSummary } from "../../core/metrics";
 import { money, pct, signed, shortDate, longDate, plural } from "../../core/format";
 import { addDays, parseISODate } from "../../core/stats";
@@ -57,7 +57,7 @@ export function TodayScreen() {
       {/* Hero: the orb */}
       <Widget white className="mx-hero span-2 rows-2" label="Today's readiness">
         <div className="mx-hero__orb">
-          <Orb mood={r?.mood} size={164} />
+          <Orb mood={r?.mood} mix={r ? moodMix(r) : undefined} size={164} />
         </div>
         <div className="mx-hero__text">
           <span className="mx-eyebrow">{a.isToday ? "Right now" : shortDate(a.asOf)}</span>

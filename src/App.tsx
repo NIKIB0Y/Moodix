@@ -7,7 +7,7 @@ import { useGlass } from "./design/glass";
 import { Icon, type IconName } from "./ui/icons";
 import { GlassButton, GlassGroup, Toast } from "./ui/controls";
 import { Orb } from "./ui/kit";
-import { MOOD_META } from "./core/readiness";
+import { MOOD_META, moodMix } from "./core/readiness";
 import { longDate } from "./core/format";
 import { importFiles } from "./importers";
 import { TodayScreen } from "./ui/screens/Today";
@@ -261,7 +261,7 @@ function Sidebar({ route }: { route: Route }) {
         <a href="#/security" aria-current={route.name === "security" ? "page" : undefined}><Icon name="lock" />Security</a>
       </nav>
       <a className="mx-sidebar__now" href="#/today" aria-label={r ? `Right now: ${MOOD_META[r.mood].label}, ${Math.round(r.score)}` : "No readiness yet"}>
-        <Orb mood={r?.mood} size={34} />
+        <Orb mood={r?.mood} mix={r ? moodMix(r) : undefined} size={34} />
         <span>
           <small>{a.isToday ? "Right now" : "Latest"}</small>
           <b>{r ? MOOD_META[r.mood].label : "No data yet"}</b>
