@@ -16,8 +16,8 @@ export function devBridge() {
   const emit = (e: string, p?: unknown) => subs.get(e)?.forEach((f) => f(p));
   let mfa: ((c: string) => void) | null = null;
   const snap = (): Snapshot | null => data && ({
-    settings: data.settings, health: data.health, checkins: data.checkins, accounts: data.accounts,
-    states: data.states, garmin: { connected: !!data.garmin.secrets, email: data.garmin.email, lastSync: data.garmin.lastSync }, net, sync,
+    settings: data.settings, health: data.health, activities: data.activities, checkins: data.checkins, accounts: data.accounts,
+    states: data.states, garmin: { connected: !!data.garmin.secrets, email: data.garmin.email, lastSync: data.garmin.lastSync, fitness: data.garmin.fitness }, net, sync,
   });
   const push = () => emit("snapshot", snap());
   const applyNet = () => {
@@ -49,7 +49,8 @@ export function devBridge() {
     "data:demo": (on: boolean) => {
       const d = need();
       d.accounts = d.accounts.filter((a) => !a.demo); d.health = d.health.filter((h) => h.source !== "demo"); d.checkins = d.checkins.filter((c) => !c.demo);
-      if (on) { const g = generateDemo(); const a = demoAccounts(g); d.health = mergeHealth(d.health, g.health); d.checkins.push(...g.checkins.map((c) => ({ ...c, demo: true }))); d.accounts.push(...a.accounts); Object.assign(d.states, a.states); }
+      d.activities = d.activities.filter((x) => !x.demo); if (d.garmin.fitness?.demo) delete d.garmin.fitness;
+      if (on) { const g = generateDemo(); const a = demoAccounts(g); d.health = mergeHealth(d.health, g.health); d.activities = [...d.activities, ...g.activities]; if (!d.garmin.fitness) d.garmin.fitness = g.fitness; d.checkins.push(...g.checkins.map((c) => ({ ...c, demo: true }))); d.accounts.push(...a.accounts); Object.assign(d.states, a.states); }
       d.settings.onboarded = true; push();
     },
     "data:onboarded": () => { need().settings.onboarded = true; push(); },

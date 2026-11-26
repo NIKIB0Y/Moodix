@@ -31,8 +31,65 @@ export interface HealthDay {
   intensityMin?: number;
   /** Garmin's own training readiness score, if the device reports one. */
   garminReadiness?: number;
+  /** Average breaths per minute while asleep. */
   respiration?: number;
+  /** Minutes of naps that day (0 when Garmin reported the day and there was none). */
+  napMin?: number;
+  /** Garmin's sleep need for that night, hours (adjusted for training, HRV and naps). */
+  sleepNeedH?: number;
+  /** Average blood oxygen overnight (pulse oximeter), %. */
+  spo2?: number;
+  /** Lowest overnight blood oxygen, %. */
+  spo2Low?: number;
+  /** Overnight skin temperature against your own baseline, °C (Garmin computes the deviation). */
+  skinTemp?: number;
+  /** VO2 max, on days Garmin updated it. */
+  vo2max?: number;
+  /** Garmin endurance score. */
+  endurance?: number;
+  /** Sum of the training load of that day's activities (0 on days without one, once activities are synced). */
+  trainingLoad?: number;
+  /** Minutes of recorded activities that day. */
+  trainingMin?: number;
   source: HealthSource;
+}
+
+/** One recorded Garmin activity (a run, a ride, a strength session …). */
+export interface GarminActivity {
+  id: string;
+  /** Local start date and time, "YYYY-MM-DDTHH:mm". */
+  start: string;
+  date: ISODate;
+  /** Garmin's type key, e.g. "running", "strength_training". */
+  type: string;
+  name?: string;
+  durationMin: number;
+  distanceKm?: number;
+  kcal?: number;
+  avgHr?: number;
+  maxHr?: number;
+  /** Garmin training effect, 0–5. */
+  aerobicTE?: number;
+  anaerobicTE?: number;
+  /** Garmin's training load for the activity (EPOC-based). */
+  load?: number;
+  /** Garmin's primary benefit, e.g. "TEMPO", "RECOVERY". */
+  label?: string;
+  /** Body Battery change during the activity. */
+  bodyBattery?: number;
+  demo?: boolean;
+}
+
+/** Garmin's current training status, from the most recent sync. */
+export interface GarminFitness {
+  date: ISODate;
+  /** e.g. "Productive", "Maintaining", "Recovery". */
+  status?: string;
+  acuteLoad?: number;
+  chronicLoad?: number;
+  /** Acute ÷ chronic load as Garmin reports it. */
+  ratio?: number;
+  demo?: boolean;
 }
 
 export type Side = "long" | "short";
@@ -200,6 +257,8 @@ export interface GarminStatus {
   displayName?: string;
   lastSync?: string;
   error?: string;
+  /** Training status from the last sync. */
+  fitness?: GarminFitness;
 }
 
 /** off: direct · builtin: the Tor that ships inside Moodix · external: an existing Tor SOCKS port on this machine. */
@@ -258,6 +317,8 @@ export interface Guardrails {
   bigLossPct: number;
   /** …of this many days without opening new positions. */
   coolOffDays: number;
+  /** Hold off on opening or adding when this many overnight strain signals show at once (skin temperature, blood oxygen, breathing rate). */
+  strainSignals: number;
 }
 
 export interface SecuritySettings {
@@ -296,6 +357,7 @@ export const DEFAULT_SETTINGS: Settings = {
     maxPositionPct: 50,
     bigLossPct: 5,
     coolOffDays: 2,
+    strainSignals: 2,
   },
 };
 
@@ -310,4 +372,11 @@ export type MetricKey =
   | "steps"
   | "activeKcal"
   | "intensityMin"
-  | "respiration";
+  | "respiration"
+  | "napMin"
+  | "spo2"
+  | "skinTemp"
+  | "vo2max"
+  | "endurance"
+  | "trainingLoad"
+  | "trainingMin";

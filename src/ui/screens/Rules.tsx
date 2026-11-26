@@ -54,6 +54,7 @@ export function RulesScreen() {
                 <Stat label="With rules" value={money(bt.withRules, { sign: true })} />
                 <Stat label="Low-index mornings" value={bt.byReason.readiness.n} delta={<span className="mx-foot">{money(bt.byReason.readiness.pnl, { sign: true })}</span>} />
                 <Stat label="Short nights" value={bt.byReason.sleep.n} delta={<span className="mx-foot">{money(bt.byReason.sleep.pnl, { sign: true })}</span>} />
+                <Stat label="Strain signals" value={bt.byReason.strain.n} delta={<span className="mx-foot">{money(bt.byReason.strain.pnl, { sign: true })}</span>} />
                 <Stat label="During a cool-off" value={bt.byReason.cooloff.n} delta={<span className="mx-foot">{money(bt.byReason.cooloff.pnl, { sign: true })}</span>} />
               </div>
               <span className="mx-foot">A replay of your own positions, judged by the morning you opened them. Results include fees and funding. It can't know what you'd have done instead.</span>
@@ -69,8 +70,12 @@ export function RulesScreen() {
             <Stepper label="minimum Moodix index" value={g.minReadinessToOpen} step={5} min={0} max={90} onChange={(v) => set({ minReadinessToOpen: v })} format={(v) => (v ? String(v) : "Off")} />
           </li>
           <li>
-            <span className="grow"><b>Sleep to open or add</b><small>Hold off after a night shorter than this</small></span>
+            <span className="grow"><b>Sleep to open or add</b><small>Hold off after a night shorter than this. A nap that day counts, up to 90 minutes</small></span>
             <Stepper label="minimum sleep" value={g.minSleepHours} min={0} max={9} step={0.5} onChange={(v) => set({ minSleepHours: v })} format={(v) => (v ? `${v} h` : "Off")} />
+          </li>
+          <li>
+            <span className="grow"><b>Body signals</b><small>Hold off when this many show at once overnight: skin temperature +0.5 °C or more, blood oxygen or breathing rate clearly off your usual</small></span>
+            <Stepper label="strain signals" value={g.strainSignals} min={0} max={3} step={1} onChange={(v) => set({ strainSignals: v })} format={(v) => (v ? (v === 1 ? "Any 1" : `${v} at once`) : "Off")} />
           </li>
           <li>
             <span className="grow"><b>Drawdown limit</b><small>No new risk when P&L is this far below its 90-day high (share of account value; withdrawals don't count)</small></span>

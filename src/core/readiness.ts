@@ -32,10 +32,44 @@ export const MOOD_ORDER: Mood[] = ["calm", "balanced", "energised", "stressed", 
 
 const pct = (z: number) => clamp(50 + z * 18, 0, 100);
 
+/** Naps count toward the day's sleep, up to this much. */
+export const NAP_CREDIT_MIN = 90;
+
+/** Last night's sleep plus the day's naps (capped), hours. */
+export function effectiveSleep(d: HealthDay | undefined): number | undefined {
+  if (d?.sleepHours === undefined) return undefined;
+  return d.sleepHours + Math.min(d.napMin ?? 0, NAP_CREDIT_MIN) / 60;
+}
+
+export interface BodySignal {
+  key: "skinTemp" | "spo2" | "respiration";
+  /** How strongly it counts against recovery, in standard deviations (0–1.5). */
+  weight: number;
+  text: string;
+}
+
+/**
+ * Overnight signs of strain or oncoming illness: skin temperature well above your baseline,
+ * blood oxygen clearly below your usual, breathing rate clearly above it. Each is a weak signal
+ * alone; together they're one of the better early warnings a watch gives.
+ */
+export function bodySignals(date: ISODate, map: Map<ISODate, HealthDay>): BodySignal[] {
+  const d = map.get(date);
+  const out: BodySignal[] = [];
+  const t = value(d, "skinTemp");
+  if (t !== undefined && t >= 0.5) out.push({ key: "skinTemp", weight: Math.min(1.5, (t - 0.2) / 0.4), text: `skin temperature +${t.toFixed(1)} °C` });
+  const o = value(d, "spo2"), zo = zScore(o, baselineAt(map, "spo2", date));
+  if (o !== undefined && zo !== undefined && zo <= -1.5) out.push({ key: "spo2", weight: Math.min(1, (-zo - 1) * 0.5), text: `blood oxygen ${Math.round(o)}%, below your usual` });
+  const b = value(d, "respiration"), zb = zScore(b, baselineAt(map, "respiration", date));
+  if (b !== undefined && zb !== undefined && zb >= 1.5) out.push({ key: "respiration", weight: Math.min(1, (zb - 1) * 0.5), text: `breathing rate ${b.toFixed(1)}/min, above your usual` });
+  return out;
+}
+
 /**
  * The Moodix index blends four parts, each scored 0–100:
- *  · Recovery — HRV and resting HR against your own 28-day baseline
- *  · Sleep    — sleep score and duration
+ *  · Recovery — HRV and resting HR against your own 28-day baseline, minus overnight strain
+ *               signals (skin temperature, blood oxygen, breathing rate)
+ *  · Sleep    — sleep score, and duration (naps included) against Garmin's sleep need
  *  · Stress   — all-day average stress (absolute and vs baseline)
  *  · Energy   — morning Body Battery
  * Missing parts are dropped and the remaining weights renormalised.
@@ -47,21 +81,27 @@ export function readinessFor(date: ISODate, map: Map<ISODate, HealthDay>, checki
 
   const zh = zScore(value(d, "hrv"), baselineAt(map, "hrv", date));
   const zr = zScore(value(d, "rhr"), baselineAt(map, "rhr", date));
-  if (zh !== undefined || zr !== undefined) {
+  const signals = bodySignals(date, map);
+  const strain = Math.min(2, signals.reduce((s, x) => s + x.weight, 0));
+  if (zh !== undefined || zr !== undefined || signals.length) {
     const z = (zh ?? 0) * (zr !== undefined ? 0.6 : 1) - (zr ?? 0) * (zh !== undefined ? 0.4 : 1);
     const bits: string[] = [];
     if (zh !== undefined) bits.push(`HRV ${fmtZ(zh)}`);
     if (zr !== undefined) bits.push(`resting HR ${fmtZ(zr)}`);
-    parts.push({ key: "recovery", label: "Recovery", score: pct(z), weight: 0.35, detail: bits.join(" · ") + " vs baseline" });
+    const base = bits.length ? bits.join(" · ") + " vs baseline" : "";
+    parts.push({ key: "recovery", label: "Recovery", score: pct(z - strain), weight: 0.35, detail: [base, ...signals.map((s) => s.text)].filter(Boolean).join(" · ") });
   }
 
   const ss = value(d, "sleepScore"), sh = value(d, "sleepHours");
   if (ss !== undefined || sh !== undefined) {
-    const durScore = sh !== undefined ? clamp(100 - Math.abs(Math.min(sh, 8.5) - 8) * 22, 0, 100) : undefined;
+    const need = clamp(d.sleepNeedH ?? 8, 6.5, 10);
+    const eff = effectiveSleep(d);
+    const durScore = eff !== undefined ? clamp(100 - Math.abs(Math.min(eff, need + 0.5) - need) * 22, 0, 100) : undefined;
     const score = ss !== undefined && durScore !== undefined ? ss * 0.6 + durScore * 0.4 : (ss ?? durScore)!;
     const bits: string[] = [];
     if (ss !== undefined) bits.push(`score ${Math.round(ss)}`);
-    if (sh !== undefined) bits.push(`${sh.toFixed(1)} h`);
+    if (sh !== undefined) bits.push(`${sh.toFixed(1)} h${d.napMin ? ` + ${Math.round(d.napMin)} min nap` : ""}`);
+    if (d.sleepNeedH !== undefined) bits.push(`need ${d.sleepNeedH.toFixed(1)} h`);
     parts.push({ key: "sleep", label: "Sleep", score, weight: 0.3, detail: bits.join(" · ") });
   }
 

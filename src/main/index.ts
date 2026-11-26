@@ -98,8 +98,8 @@ function snapshot(): Snapshot | null {
     return [k, rest];
   }));
   return {
-    settings: data.settings, health: data.health, checkins: data.checkins, accounts: data.accounts, states,
-    garmin: { connected: !!data.garmin.secrets, email: data.garmin.email, displayName: data.garmin.displayName, lastSync: data.garmin.lastSync, error: data.garmin.error },
+    settings: data.settings, health: data.health, activities: data.activities, checkins: data.checkins, accounts: data.accounts, states,
+    garmin: { connected: !!data.garmin.secrets, email: data.garmin.email, displayName: data.garmin.displayName, lastSync: data.garmin.lastSync, error: data.garmin.error, fitness: data.garmin.fitness },
     net: netStatus, sync: sync.status,
   };
 }
@@ -304,11 +304,15 @@ const handlers: Record<string, Handler> = {
     d.accounts = d.accounts.filter((a) => !a.demo);
     for (const k of Object.keys(d.states)) if (!d.accounts.some((a) => a.id === k)) delete d.states[k];
     d.health = d.health.filter((h) => h.source !== "demo");
+    d.activities = d.activities.filter((x) => !x.demo);
+    if (d.garmin.fitness?.demo) delete d.garmin.fitness;
     d.checkins = d.checkins.filter((c) => !c.demo);
     if (on) {
       const demo = generateDemo();
       const acc = demoAccounts(demo);
       d.health = mergeHealth(d.health, demo.health);
+      d.activities = [...d.activities, ...demo.activities];
+      if (!d.garmin.fitness) d.garmin.fitness = demo.fitness;
       d.checkins = [...d.checkins, ...demo.checkins.filter((c) => !d.checkins.some((x) => x.date === c.date)).map((c) => ({ ...c, demo: true }))];
       d.accounts = [...d.accounts, ...acc.accounts];
       Object.assign(d.states, acc.states);

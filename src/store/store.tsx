@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { DEFAULT_SETTINGS, type Account, type AccountState, type CheckIn, type GarminStatus, type HealthDay, type NetStatus, type NetworkSettings, type Settings, type SyncStatus } from "../core/types";
+import { DEFAULT_SETTINGS, type Account, type AccountState, type CheckIn, type GarminActivity, type GarminStatus, type HealthDay, type NetStatus, type NetworkSettings, type Settings, type SyncStatus } from "../core/types";
 import type { Snapshot } from "../core/vaultdata";
 import { bridge, type AddAccountInput } from "./bridge";
 
@@ -9,6 +9,7 @@ interface Store {
   phase: Phase;
   settings: Settings;
   health: HealthDay[];
+  activities: GarminActivity[];
   checkins: CheckIn[];
   accounts: Account[];
   states: Record<string, AccountState>;
@@ -35,7 +36,7 @@ interface Store {
 }
 
 const EMPTY: Snapshot = {
-  settings: DEFAULT_SETTINGS, health: [], checkins: [], accounts: [], states: {},
+  settings: DEFAULT_SETTINGS, health: [], activities: [], checkins: [], accounts: [], states: {},
   garmin: { connected: false }, net: { mode: "off", state: "blocked" }, sync: { running: false },
 };
 

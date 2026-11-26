@@ -1,9 +1,9 @@
 import type { CheckIn, HealthDay, ISODate, MetricKey, Trade } from "./types";
 import { METRICS, byDate, summarize, value, baselineAt, formatMetric } from "./metrics";
-import { MOOD_META, type Readiness } from "./readiness";
+import { MOOD_META, bodySignals, type Readiness } from "./readiness";
 import { bestThreshold, byMood, correlations, type JoinedDay } from "./edge";
 import { tiltReport, type TradingDay } from "./trading";
-import { addDays } from "./stats";
+import { addDays, isNum, mean, welchP } from "./stats";
 import { dayName, money, pct, plural, shortDate, signed } from "./format";
 
 export type Scene = "sunrise" | "forest" | "night" | "desk" | "run" | "room" | "sleep";
@@ -36,7 +36,33 @@ export function buildInsights(c: Ctx): Insight[] {
   const push = (i: Insight | null | undefined) => i && out.push(i);
 
   /* Body: metric streaks relative to baseline */
-  for (const k of ["hrv", "rhr", "sleepHours", "stress", "bodyBattery"] as MetricKey[]) push(streakInsight(k, c.asOf, hmap));
+  for (const k of ["hrv", "rhr", "sleepHours", "stress", "bodyBattery", "skinTemp", "respiration"] as MetricKey[]) push(streakInsight(k, c.asOf, hmap));
+
+  /* Body: overnight strain signals this morning, and how positions opened on such mornings went */
+  const sig = bodySignals(c.asOf, hmap);
+  if (sig.length) {
+    const flagged = c.joined.filter((j) => bodySignals(j.date, hmap).length > 0);
+    const rest = c.joined.filter((j) => !flagged.includes(j));
+    const hist = flagged.length >= 5 && rest.length >= 10
+      ? ` Positions you opened on mornings like this averaged ${money(mean(flagged.map((j) => j.trading.pnl)), { sign: true })}, against ${money(mean(rest.map((j) => j.trading.pnl)), { sign: true })} otherwise.` : "";
+    const list = sig.map((s) => s.text);
+    const text = list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0];
+    push({
+      id: "strain", eyebrow: "This morning", tone: "bad", scene: "room", weight: 86 + sig.length * 3, route: `#/trends/${sig[0].key}`,
+      title: sig.length > 1 ? "Signs of strain overnight" : sig[0].key === "skinTemp" ? "Skin temperature is up overnight" : sig[0].key === "spo2" ? "Blood oxygen was low overnight" : "Breathing was fast overnight",
+      detail: `${text[0].toUpperCase()}${text.slice(1)}. Often an early sign of illness, alcohol or overreaching.${hist}`,
+    });
+  }
+
+  /* Fitness: VO2 max over three months (carried forward between Garmin's updates) */
+  const vNow = value(hmap.get(c.asOf), "vo2max");
+  let vThen: number | undefined;
+  for (let i = 90; i >= 60 && vThen === undefined; i--) vThen = value(hmap.get(addDays(c.asOf, -i)), "vo2max");
+  if (vNow !== undefined && vThen !== undefined && Math.abs(vNow - vThen) >= 1) push({
+    id: "vo2", eyebrow: "Fitness", tone: vNow > vThen ? "good" : "neutral", scene: "run", weight: vNow > vThen ? 42 : 48, route: "#/trends/vo2max",
+    title: `VO2 max ${vNow > vThen ? "up" : "down"} ${Math.abs(vNow - vThen).toFixed(1)} in three months`,
+    detail: vNow > vThen ? `Now ${vNow.toFixed(1)}. Aerobic fitness also helps you recover from stress and short nights.` : `Now ${vNow.toFixed(1)}. It follows training volume; a few weeks of steady aerobic work usually brings it back.`,
+  });
 
   /* Body: weekly movement worth flagging */
   const rhr = summarize(c.health, "rhr", c.asOf);
@@ -99,6 +125,23 @@ export function buildInsights(c: Ctx): Insight[] {
       detail: `${money(th.below.avgPnl, { sign: true })} per position after less sleep (${th.below.n}), ${money(th.above.avgPnl, { sign: true })} after more (${th.above.n}).`,
     });
 
+    /* Training the day before you open */
+    const prevLoad = (j: JoinedDay) => value(hmap.get(addDays(j.date, -1)), "trainingLoad");
+    const known = c.joined.map((j) => ({ j, l: prevLoad(j) })).filter((x): x is { j: JoinedDay; l: number } => isNum(x.l));
+    const loads = known.map((x) => x.l).filter((l) => l > 0).sort((a, b) => a - b);
+    if (known.length >= 20 && loads.length >= 8) {
+      const cut = loads[Math.floor(loads.length * 0.6)];
+      const hard = known.filter((x) => x.l >= cut).map((x) => x.j.trading.pnl), restDays = known.filter((x) => x.l === 0).map((x) => x.j.trading.pnl);
+      if (hard.length >= 6 && restDays.length >= 6 && welchP(hard, restDays) < 0.2) {
+        const better = mean(hard) > mean(restDays);
+        push({
+          id: "train-before", eyebrow: "Training and decisions", tone: better ? "good" : "bad", scene: "run", weight: 62, route: "#/trends/trainingLoad",
+          title: `Positions opened the day after hard training do ${better ? "better" : "worse"}`,
+          detail: `${money(mean(hard), { sign: true })} per position after a training load of ${Math.round(cut)} or more (${hard.length}), ${money(mean(restDays), { sign: true })} after rest days (${restDays.length}).`,
+        });
+      }
+    }
+
     /* Strongest correlation */
     const cors = correlations(c.joined, c.health).filter((x) => x.feature !== "readiness" && x.p < 0.1);
     if (cors.length) {
@@ -106,7 +149,7 @@ export function buildInsights(c: Ctx): Insight[] {
       push({
         id: "corr-top", eyebrow: "Strongest link", tone: "neutral", scene: "room", weight: 50, route: "#/edge",
         title: `${top.label} tracks your results most closely`,
-        detail: `${top.rho > 0 ? "Higher" : "Lower"} ${phrase(top.label)} on the morning you open comes with better positions (ρ ${signed(top.rho, 2)}, ${top.n} positions).`,
+        detail: `${top.rho > 0 ? "Higher" : "Lower"} ${phrase(top.label)}${/day before/.test(top.label) ? "" : " on the morning you open"} comes with better positions (ρ ${signed(top.rho, 2)}, ${top.n} positions).`,
       });
     }
   }

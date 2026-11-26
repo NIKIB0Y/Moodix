@@ -32,13 +32,21 @@ export const FEATURES: { key: Feature; label: string }[] = [
   { key: "sleepHours", label: "Sleep duration" },
   { key: "stress", label: "Stress" },
   { key: "bodyBattery", label: "Body Battery" },
+  { key: "spo2", label: "Blood oxygen" },
+  { key: "skinTemp", label: "Skin temperature" },
+  { key: "respiration", label: "Respiration" },
+  { key: "napMin", label: "Naps" },
   { key: "steps", label: "Steps (day before)" },
+  { key: "trainingLoad", label: "Training load (day before)" },
+  { key: "trainingMin", label: "Training time (day before)" },
 ];
+
+/** Features that happen over the day, so the day before is what shapes the morning's decision. */
+const DAY_BEFORE: Feature[] = ["steps", "trainingLoad", "trainingMin"];
 
 export function featureOf(j: JoinedDay, f: Feature, prevHealth?: HealthDay): number | undefined {
   if (f === "readiness") return j.readiness?.score;
-  // Steps of the trading day itself are mostly accumulated after the session, so use the day before.
-  if (f === "steps") return value(prevHealth, "steps");
+  if (DAY_BEFORE.includes(f)) return value(prevHealth, f as MetricKey);
   return value(j.health, f);
 }
 

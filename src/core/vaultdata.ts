@@ -1,4 +1,4 @@
-import type { Account, AccountState, CheckIn, GarminStatus, HealthDay, NetStatus, Settings, SyncStatus } from "./types";
+import type { Account, AccountState, CheckIn, GarminActivity, GarminFitness, GarminStatus, HealthDay, NetStatus, Settings, SyncStatus } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 
 /** Garmin OAuth tokens. Lives only inside the encrypted vault; never sent to the UI. */
@@ -13,18 +13,34 @@ export interface VaultData {
   v: 1;
   settings: Settings;
   health: HealthDay[];
+  /** Recorded Garmin activities, newest last. */
+  activities: GarminActivity[];
   checkins: CheckIn[];
   accounts: Account[];
   states: Record<string, AccountState>;
-  garmin: { secrets?: GarminSecrets; email?: string; displayName?: string; lastSync?: string; error?: string };
+  garmin: {
+    secrets?: GarminSecrets; email?: string; displayName?: string; lastSync?: string; error?: string;
+    fitness?: GarminFitness;
+    /**
+     * Which version of the Garmin fields the synced days hold. Version 2 added naps, sleep need,
+     * SpO2, skin temperature, VO2 max, endurance score and activities; older days are fetched
+     * again once, resuming at `backfillNext` if a sync is interrupted.
+     */
+    dataVersion?: number;
+    backfillNext?: string;
+  };
 }
 
-export const emptyVault = (): VaultData => ({ v: 1, settings: DEFAULT_SETTINGS, health: [], checkins: [], accounts: [], states: {}, garmin: {} });
+/** Bump when the Garmin sync starts reading new fields that older synced days don't have. */
+export const GARMIN_DATA_VERSION = 2;
+
+export const emptyVault = (): VaultData => ({ v: 1, settings: DEFAULT_SETTINGS, health: [], activities: [], checkins: [], accounts: [], states: {}, garmin: {} });
 
 /** What the UI receives: no secrets. */
 export interface Snapshot {
   settings: Settings;
   health: HealthDay[];
+  activities: GarminActivity[];
   checkins: CheckIn[];
   accounts: Account[];
   states: Record<string, AccountState>;
@@ -50,5 +66,6 @@ export function withDefaults(d: Partial<VaultData>): VaultData {
       network: { ...DEFAULT_SETTINGS.network, ...s.network },
     },
     garmin: d.garmin ?? {},
+    activities: Array.isArray(d.activities) ? d.activities : [],
   };
 }

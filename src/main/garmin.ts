@@ -16,8 +16,8 @@ import type { NetClient, HttpResponse } from "./http";
 import { HttpError, pause } from "./http";
 import { oauth1Header } from "./oauth1";
 import type { GarminSecrets } from "../core/vaultdata";
-import type { HealthDay, ISODate } from "../core/types";
-import { finish, newAccumulator, readGarminJSON } from "../importers/garmin";
+import type { GarminActivity, GarminFitness, HealthDay, ISODate } from "../core/types";
+import { applyTraining, finish, newAccumulator, readActivities, readGarminJSON, readTrainingStatus } from "../importers/garmin";
 import { addDays } from "../core/stats";
 
 export interface GarminEndpoints { sso: string; api: string; consumerUrl: string }
@@ -217,12 +217,31 @@ export class GarminClient {
   }
 }
 
-export interface GarminSyncResult { days: HealthDay[]; secrets: GarminSecrets; displayName: string; failed: number }
+export interface GarminSyncResult {
+  days: HealthDay[]; secrets: GarminSecrets; displayName: string; failed: number;
+  /** The last day whose per-day requests are done (for resuming an interrupted backfill). */
+  doneThrough?: ISODate;
+  /** Activities in [from, to]; undefined if the activity list couldn't be read. */
+  activities?: GarminActivity[];
+  fitness?: GarminFitness;
+}
+
+/** Splits [from, to] into ranges of at most `days` days. */
+export function chunks(from: ISODate, to: ISODate, days: number): [ISODate, ISODate][] {
+  const out: [ISODate, ISODate][] = [];
+  for (let a = from; a <= to; a = addDays(a, days)) {
+    const b = addDays(a, days - 1);
+    out.push([a, b < to ? b : to]);
+  }
+  return out;
+}
 
 /**
- * Pulls daily summary, sleep, HRV and training readiness for each day in [from, to].
+ * Pulls daily summary, sleep (with naps, sleep need, SpO2 and skin temperature), HRV and
+ * training readiness for each day in [from, to], then once per sync: the activity list,
+ * VO2 max, endurance score and the current training status.
  * Requests are spaced 0.7–1.3 s apart (like a person scrolling the app, not a scraper);
- * incremental syncs only refresh the last 3 days, so a normal sync is about a dozen requests.
+ * incremental syncs only refresh the last 3 days, so a normal sync is under 20 requests.
  */
 export async function syncGarmin(g: GarminClient, secrets: GarminSecrets, from: ISODate, to: ISODate, displayName: string | undefined,
   onProgress: (done: number, total: number) => void, gapMs = 700,
@@ -254,7 +273,50 @@ export async function syncGarmin(g: GarminClient, secrets: GarminSecrets, from: 
       if (gapMs) await pause(gapMs + Math.floor(Math.random() * gapMs * 0.85));
     }
     onProgress(i + 1, dates.length);
-    if (onChunk && (i + 1) % 5 === 0 && i + 1 < dates.length) onChunk({ days: finish(acc), secrets: s, displayName: name, failed });
+    if (onChunk && (i + 1) % 5 === 0 && i + 1 < dates.length) onChunk({ days: finish(acc), secrets: s, displayName: name, failed, doneThrough: d });
   }
-  return { days: finish(acc), secrets: s, displayName: name, failed };
+
+  // Once per sync. Devices without a feature answer with nothing or an error; neither counts as a failure.
+  const wait = () => (gapMs ? pause(gapMs + Math.floor(Math.random() * gapMs * 0.85)) : Promise.resolve());
+  const optional = async <T>(path: string): Promise<T | null | undefined> => {
+    try { return await g.api<T>(s, path); }
+    catch (e) { if (e instanceof GarminError) throw e; return undefined; }
+    finally { await wait(); }
+  };
+  s = await g.ensureFresh(s);
+  // Paged until an empty page (Garmin may serve fewer than asked per page).
+  let byId: Map<string, GarminActivity> | undefined = new Map();
+  for (let start = 0, pages = 0; pages < 30; pages++) {
+    const q = new URLSearchParams({ startDate: from, endDate: to, start: String(start), limit: "100" });
+    const page = await optional<unknown[]>(`/activitylist-service/activities/search/activities?${q}`);
+    if (page === undefined) { byId = undefined; break; }
+    const list = Array.isArray(page) ? page : [];
+    if (!list.length) break;
+    for (const a of readActivities(list)) byId.set(a.id, a);
+    start += list.length;
+  }
+  const activities = byId && [...byId.values()];
+  if (activities) applyTraining(acc, activities, from, to);
+  for (const [a, b] of chunks(from, to, 90)) {
+    const vo2 = await optional(`/metrics-service/metrics/maxmet/daily/${a}/${b}`);
+    if (vo2) readGarminJSON(vo2, acc, "garmin-sync");
+  }
+  for (const [a, b] of chunks(from, to, 28)) {
+    const q = (aggregation: string) => new URLSearchParams({ startDate: a, endDate: b, aggregation });
+    // Daily values where Garmin offers them, weekly averages otherwise.
+    let es = await optional(`/metrics-service/metrics/endurancescore/stats?${q("daily")}`);
+    if (es === undefined) es = await optional(`/metrics-service/metrics/endurancescore/stats?${q("weekly")}`);
+    if (es) readGarminJSON(es, acc, "garmin-sync");
+  }
+  const ts = await optional(`/metrics-service/metrics/trainingstatus/aggregated/${to}`);
+  const fitness = ts ? readTrainingStatus(ts, to) : undefined;
+  return { days: finish(acc), secrets: s, displayName: name, failed, doneThrough: to, activities, fitness };
+}
+
+/** New activities replace the stored ones in the synced range (so deleted ones go too); older ones stay. */
+export function mergeActivities(stored: GarminActivity[], fresh: GarminActivity[] | undefined, from: ISODate, to: ISODate): GarminActivity[] {
+  if (!fresh) return stored;
+  const ids = new Set(fresh.map((a) => a.id));
+  const kept = stored.filter((a) => !ids.has(a.id) && (a.demo || a.date < from || a.date > to));
+  return [...kept, ...fresh].sort((a, b) => a.start.localeCompare(b.start));
 }

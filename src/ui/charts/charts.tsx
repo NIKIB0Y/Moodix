@@ -12,7 +12,8 @@ const X_BAND = 22;
    ===================================================================== */
 export interface BarDatum { key: string; title: string; v: number; display: string; extra?: TipRow[] }
 
-export function PnlBars({ data, height = 64, axis = false, label }: { data: BarDatum[]; height?: number; axis?: boolean; label: string }) {
+/** `color` draws every bar in one series color (for amounts that aren't gains or losses, like training load). */
+export function PnlBars({ data, height = 64, axis = false, label, seriesLabel = "P&L", color }: { data: BarDatum[]; height?: number; axis?: boolean; label: string; seriesLabel?: string; color?: string }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -27,7 +28,7 @@ export function PnlBars({ data, height = 64, axis = false, label }: { data: BarD
   const show = (i: number) => {
     const d = data[i];
     setHover(i);
-    setTip({ x: left + slot * i + slot / 2, y: Math.min(zero, y(d.v)), title: d.title, rows: [{ label: "P&L", value: d.display, color: d.v >= 0 ? "var(--viz-pos)" : "var(--viz-neg)", line: false }, ...(d.extra ?? [])] });
+    setTip({ x: left + slot * i + slot / 2, y: Math.min(zero, y(d.v)), title: d.title, rows: [{ label: seriesLabel, value: d.display, color: color ?? (d.v >= 0 ? "var(--viz-pos)" : "var(--viz-neg)"), line: false }, ...(d.extra ?? [])] });
   };
   const keys = useCrosshairKeys(data.length, (i) => (i === null ? (setTip(null), setHover(null)) : show(i)));
   return (
@@ -43,7 +44,7 @@ export function PnlBars({ data, height = 64, axis = false, label }: { data: BarD
         {data.map((d, i) => {
           const x = left + slot * i + (slot - bw) / 2;
           const top = Math.min(zero, y(d.v)), h = Math.max(1.5, Math.abs(y(d.v) - zero));
-          return <path key={d.key} d={roundedBar(x, top, bw, h, d.v >= 0)} className={`mx-bar ${d.v >= 0 ? "pos" : "neg"} ${hover === i ? "is-hover" : ""}`} />;
+          return <path key={d.key} d={roundedBar(x, top, bw, h, d.v >= 0)} className={`mx-bar ${d.v >= 0 ? "pos" : "neg"} ${hover === i ? "is-hover" : ""}`} style={color ? { fill: color } : undefined} />;
         })}
         {axis && data.length > 1 && [0, Math.floor(data.length / 2), data.length - 1].map((i) => (
           <text key={i} x={left + slot * i + slot / 2} y={height - 6} className="mx-axis" textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"}>{data[i].title.replace(/^\w+, /, "")}</text>

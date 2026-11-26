@@ -8,6 +8,7 @@ import { money, pct, signed, shortDate, longDate, plural } from "../../core/form
 import { addDays, parseISODate } from "../../core/stats";
 import { tradeStats } from "../../core/trading";
 import { summarizeRange } from "../../core/history";
+import { activityLabel, minutes } from "../../core/training";
 import { Badge, Empty, Metric, Meter, Orb, StateIcon, Widget } from "../kit";
 import { GlassButton } from "../controls";
 import { ActivityBars, AreaLine, DotMatrix, SleepWave } from "../charts/charts";
@@ -16,7 +17,7 @@ import type { MetricKey } from "../../core/types";
 
 export function TodayScreen() {
   const a = useAnalytics();
-  const { checkins, accounts, states } = useStore();
+  const { checkins, accounts, states, activities } = useStore();
   const trades = useAnalytics().trades;
   const portfolioValue = accounts.reduce((s, x) => s + (states[x.id]?.value ?? 0), 0);
   const actions = useActions();
@@ -46,6 +47,10 @@ export function TodayScreen() {
 
   const f = a.forecast;
   const g = a.guardrails;
+  const lastActivity = useMemo(() => [...activities].filter((x) => x.date <= a.asOf).sort((x, y) => y.start.localeCompare(x.start))[0], [activities, a.asOf]);
+  const ago = (d: string) => (d === a.asOf ? "Today" : d === addDays(a.asOf, -1) ? "Yesterday" : shortDate(d));
+  const bodyKeys = (["hrv", "rhr", "stress", "bodyBattery", "spo2", "skinTemp"] as MetricKey[]).filter((k) => k !== "spo2" && k !== "skinTemp" || a.trends[k].latest !== undefined);
+  const sig = a.todaySignals;
 
   return (
     <div className="mx-grid mx-grid--today">
@@ -122,17 +127,20 @@ export function TodayScreen() {
         ) : <Empty icon="bars" title="No accounts yet">Add a Hyperliquid account or a wallet in Portfolio.</Empty>}
       </Widget>
 
-      {/* Health */}
-      <Widget title="Health" badge={trendBadge(a.trends.steps)} onClick={() => go("#/trends/steps")} label="Activity, open Trends">
+      {/* Activity and training */}
+      <Widget title="Activity" badge={trendBadge(a.trends.steps)} onClick={() => go(lastActivity ? "#/trends/trainingLoad" : "#/trends/steps")} label="Activity and training, open Trends">
         <ActivityBars items={[
           { label: "Steps", share: (h?.steps ?? 0) / 10000, display: formatMetric("steps", h?.steps) },
-          { label: "Active calories", share: (h?.activeKcal ?? 0) / 600, display: `${Math.round(h?.activeKcal ?? 0)} kcal` },
           { label: "Intensity minutes", share: (h?.intensityMin ?? 0) / 45, display: `${Math.round(h?.intensityMin ?? 0)} min` },
+          { label: "Training today", share: (h?.trainingMin ?? 0) / 60, display: minutes(h?.trainingMin ?? 0) },
         ]} />
         <div className="halo-metrics">
           <Metric value={formatMetric("steps", h?.steps)} unit="Steps" size={21} />
-          <Metric value={h?.activeKcal !== undefined ? Math.round(h.activeKcal) : "–"} unit="Cals" size={21} />
+          {h?.vo2max !== undefined
+            ? <Metric value={h.vo2max.toFixed(1)} unit="VO2 max" size={21} />
+            : <Metric value={h?.activeKcal !== undefined ? Math.round(h.activeKcal) : "–"} unit="Cals" size={21} />}
         </div>
+        {lastActivity && <span className="mx-foot">{ago(lastActivity.date)}: {activityLabel(lastActivity.type).toLowerCase()}, {minutes(lastActivity.durationMin)}{lastActivity.load ? `, load ${Math.round(lastActivity.load)}` : ""}</span>}
       </Widget>
 
       {/* Sleep */}
@@ -140,15 +148,19 @@ export function TodayScreen() {
         <SleepWave values={Array.from({ length: 7 }, (_, i) => a.hmap.get(addDays(a.asOf, i - 6))?.sleepHours).filter((v): v is number => v !== undefined)} />
         <div className="halo-metrics">
           <Metric value={h?.sleepHours !== undefined ? h.sleepHours.toFixed(1) : "–"} unit="Hours" size={18} />
-          <Metric value={h?.rhr ?? "–"} unit="Resting" size={18} />
           <Metric value={h?.sleepScore ?? "–"} unit="Score" size={18} />
+          {h?.napMin !== undefined
+            ? <Metric value={Math.round(h.napMin)} unit="min nap" size={18} />
+            : <Metric value={h?.rhr ?? "–"} unit="Resting" size={18} />}
         </div>
+        {h?.sleepNeedH !== undefined && h.sleepHours !== undefined && <span className="mx-foot">Garmin's sleep need: {h.sleepNeedH.toFixed(1)} h</span>}
       </Widget>
 
       {/* Body */}
-      <Widget title="Body" onClick={() => go("#/trends/hrv")} label="Body signals, open Trends">
+      <Widget title="Body" badge={sig.length ? <Badge tone="neg" title={sig.map((s) => s.text).join(", ")}>{sig.length > 1 ? `${sig.length} strain signals` : "Strain signal"}</Badge> : undefined}
+        onClick={() => go(sig.length ? `#/trends/${sig[0].key}` : "#/trends/hrv")} label="Body signals, open Trends">
         <div className="mx-body">
-          {(["hrv", "rhr", "stress", "bodyBattery"] as MetricKey[]).map((k) => (
+          {bodyKeys.map((k) => (
             <div key={k} className="mx-body__cell">
               <span className="mx-body__label">{METRICS[k].short}</span>
               <span className="mx-body__value">{formatMetric(k, h?.[k] as number | undefined)}<small>{METRICS[k].unit}</small></span>
@@ -176,7 +188,13 @@ const rank = (s: string) => ({ stop: 3, warn: 2, ok: 1, off: 0 } as Record<strin
 
 /** Delta badge for a trend: sign + %, tinted good/bad by what's healthy for that metric. */
 export function trendBadge(t?: TrendSummary) {
-  if (!t || t.deltaPct === undefined || !Number.isFinite(t.deltaPct)) return undefined;
+  if (!t) return undefined;
   const tone = t.verdict === "better" ? "pos" : t.verdict === "worse" ? "neg" : "neutral";
+  const def = METRICS[t.key];
+  if (def.delta === "abs") {
+    if (t.delta === undefined || !Number.isFinite(t.delta)) return undefined;
+    return <Badge tone={tone} title="7-day average vs your previous 4 weeks">{signed(t.delta, def.digits, ` ${def.unit}`)}</Badge>;
+  }
+  if (t.deltaPct === undefined || !Number.isFinite(t.deltaPct)) return undefined;
   return <Badge tone={tone} title="7-day average vs your previous 4 weeks">{signed(t.deltaPct, 1, "%")}</Badge>;
 }

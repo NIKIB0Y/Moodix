@@ -43,7 +43,7 @@ export function niceDomain(values: number[], pad = 0.08, includeZero = false): [
 
 export const compact = (v: number) => {
   const a = Math.abs(v);
-  const s = a >= 1e6 ? `${+(a / 1e6).toFixed(1)}M` : a >= 1e4 ? `${+(a / 1e3).toFixed(0)}K` : a >= 1000 ? `${+(a / 1e3).toFixed(1)}K` : `${+a.toFixed(a < 10 && a % 1 ? 1 : 0)}`;
+  const s = a >= 1e6 ? `${+(a / 1e6).toFixed(1)}M` : a >= 1e4 ? `${+(a / 1e3).toFixed(0)}K` : a >= 1000 ? `${+(a / 1e3).toFixed(1)}K` : `${+a.toFixed(a < 10 ? 2 : 1)}`;
   return (v < 0 ? "−" : "") + s;
 };
 

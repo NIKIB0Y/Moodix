@@ -13,6 +13,12 @@ export interface MetricDef {
   color: string;
   colorDark: string;
   about: string;
+  /** "abs": compare in the metric's own unit instead of % (for values that sit around 0). */
+  delta?: "abs";
+  /** A level that Garmin only updates now and then (VO2 max): carried forward between updates. */
+  level?: boolean;
+  /** Changes smaller than this (in the metric's unit) count as steady, however tight your baseline. */
+  noise?: number;
 }
 
 /* Colors come from the Halo data-viz palette (tokens.json › color.dataviz). */
@@ -35,11 +41,52 @@ export const METRICS: Record<MetricKey, MetricDef> = {
     about: "Calories burned through movement, on top of your resting burn." },
   intensityMin: { key: "intensityMin", label: "Intensity minutes", short: "Intensity", unit: "min", good: 1, digits: 0, color: "#2BC45A", colorDark: "#4EE167",
     about: "Moderate minutes plus twice the vigorous minutes." },
-  respiration: { key: "respiration", label: "Respiration", short: "Respiration", unit: "brpm", good: 0, digits: 1, color: "#5AA9E6", colorDark: "#6CB6EE",
-    about: "Average breaths per minute while asleep." },
+  respiration: { key: "respiration", label: "Respiration", short: "Respiration", unit: "brpm", good: -1, digits: 1, color: "#5AA9E6", colorDark: "#6CB6EE",
+    about: "Average breaths per minute while asleep. A rise above your usual often comes with illness or strain." },
+  napMin: { key: "napMin", label: "Naps", short: "Naps", unit: "min", good: 0, digits: 0, color: "#645AD8", colorDark: "#8A80EE", delta: "abs",
+    about: "Minutes of naps your watch detected or you logged. They count toward the day's sleep in the Moodix index." },
+  spo2: { key: "spo2", label: "Blood oxygen overnight", short: "SpO2", unit: "%", good: 1, digits: 0, color: "#5AA9E6", colorDark: "#6CB6EE",
+    about: "Average pulse oximeter reading while asleep. A drop below your usual can come with poor sleep, altitude or illness. Not a medical measurement." },
+  skinTemp: { key: "skinTemp", label: "Skin temperature", short: "Skin temp", unit: "°C", good: -1, digits: 1, color: "#F07A4A", colorDark: "#F58A5E", delta: "abs", noise: 0.25,
+    about: "Overnight skin temperature against your own baseline, as Garmin measures it. Half a degree or more above often shows up with illness, alcohol or hard training." },
+  vo2max: { key: "vo2max", label: "VO2 max", short: "VO2 max", unit: "", good: 1, digits: 1, color: "#2BC45A", colorDark: "#4EE167", level: true,
+    about: "Garmin's estimate of your aerobic fitness, ml/kg/min. It changes slowly and updates after runs or rides with heart rate." },
+  endurance: { key: "endurance", label: "Endurance score", short: "Endurance", unit: "", good: 1, digits: 0, color: "#5AA9E6", colorDark: "#6CB6EE", level: true,
+    about: "Garmin's measure of how long you can sustain effort, from VO2 max and your recent training." },
+  trainingLoad: { key: "trainingLoad", label: "Training load", short: "Training load", unit: "", good: 0, digits: 0, color: "#F35F96", colorDark: "#F77AA8",
+    about: "The summed training load of the day's activities (Garmin's EPOC-based load). 0 on rest days." },
+  trainingMin: { key: "trainingMin", label: "Training time", short: "Training time", unit: "min", good: 0, digits: 0, color: "#2BC45A", colorDark: "#4EE167",
+    about: "Minutes of recorded activities that day." },
 };
 
-export const TREND_METRICS: MetricKey[] = ["hrv", "rhr", "sleepScore", "sleepHours", "stress", "bodyBattery", "steps", "intensityMin"];
+/** Metrics shown in Trends, in this order (only those with data appear). */
+export const TREND_METRICS: MetricKey[] = [
+  "hrv", "rhr", "sleepScore", "sleepHours",
+  "stress", "bodyBattery", "spo2", "skinTemp",
+  "respiration", "napMin", "steps", "intensityMin",
+  "trainingLoad", "trainingMin", "vo2max", "endurance",
+];
+
+/** How long a level metric (VO2 max, endurance score) is carried forward after its last update. */
+const LEVEL_DAYS = 21;
+
+/** Health days with level metrics carried forward between Garmin's updates, so each day has its current value. */
+export function fillLevels(days: HealthDay[]): HealthDay[] {
+  const keys = (Object.keys(METRICS) as MetricKey[]).filter((k) => METRICS[k].level);
+  if (!days.some((d) => keys.some((k) => isNum(d[k])))) return days;
+  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
+  const last: Partial<Record<MetricKey, { date: ISODate; v: number }>> = {};
+  return sorted.map((d) => {
+    let out = d;
+    for (const k of keys) {
+      const v = d[k];
+      if (isNum(v)) { last[k] = { date: d.date, v }; continue; }
+      const l = last[k];
+      if (l && addDays(l.date, LEVEL_DAYS) >= d.date) { if (out === d) out = { ...d }; (out as unknown as Record<string, number>)[k] = l.v; }
+    }
+    return out;
+  });
+}
 
 export function value(d: HealthDay | undefined, k: MetricKey): number | undefined {
   const v = d?.[k];
@@ -115,6 +162,8 @@ export interface TrendSummary {
   baseline?: Baseline | null;
   /** 7-day average vs the 28-day baseline before it, in %. */
   deltaPct?: number;
+  /** The same in the metric's own unit. */
+  delta?: number;
   /** 7-day average vs baseline, in standard deviations. */
   z?: number;
   /** Linear slope across the window, units per week. */
@@ -146,20 +195,22 @@ export function summarize(days: HealthDay[], k: MetricKey, asOf: ISODate, window
   }
   const slope = ys.length >= 7 ? linreg(xs, ys).slope * 7 : undefined;
   const z = avg7 !== undefined && baseline ? (avg7 - baseline.mean) / baseline.sd : undefined;
-  const deltaPct = avg7 !== undefined && baseline && baseline.mean !== 0 ? ((avg7 - baseline.mean) / Math.abs(baseline.mean)) * 100 : undefined;
   const def = METRICS[k];
+  const deltaPct = avg7 !== undefined && baseline && baseline.mean !== 0 && !def.delta ? ((avg7 - baseline.mean) / Math.abs(baseline.mean)) * 100 : undefined;
+  const delta = avg7 !== undefined && baseline ? avg7 - baseline.mean : undefined;
   let verdict: TrendSummary["verdict"] = "unknown";
   if (z !== undefined) {
-    if (Math.abs(z) < 0.5 || def.good === 0) verdict = "steady";
+    if (Math.abs(z) < 0.5 || def.good === 0 || (def.noise !== undefined && delta !== undefined && Math.abs(delta) < def.noise)) verdict = "steady";
     else verdict = Math.sign(z) === def.good ? "better" : "worse";
   }
-  return { key: k, latest, latestDate, avg7, baseline, deltaPct, z, slopePerWeek: slope, verdict };
+  return { key: k, latest, latestDate, avg7, baseline, deltaPct, delta, z, slopePerWeek: slope, verdict };
 }
 
 export function formatMetric(k: MetricKey, v: number | undefined): string {
   if (v === undefined || !Number.isFinite(v)) return "–";
   const def = METRICS[k];
   if (k === "steps") return v >= 10_000 ? `${(v / 1000).toFixed(1)}K` : Math.round(v).toLocaleString("en-US");
+  if (k === "skinTemp") return `${v > 0.04 ? "+" : v < -0.04 ? "−" : ""}${Math.abs(v).toFixed(1)}`;
   if (k === "sleepHours") {
     const h = Math.floor(v), m = Math.round((v - h) * 60);
     return m === 60 ? `${h + 1}h 0m` : `${h}h ${m}m`;

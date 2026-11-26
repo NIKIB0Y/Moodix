@@ -264,7 +264,23 @@ function garminMock(opts: { mfa: boolean }) {
       if (u.pathname.startsWith("/usersummary-service/usersummary/daily/tester"))
         return res.end(JSON.stringify({ calendarDate: date, totalSteps: 9000, restingHeartRate: 51, averageStressLevel: 28, bodyBatteryHighestValue: 82 }));
       if (u.pathname.startsWith("/wellness-service/wellness/dailySleepData/tester"))
-        return res.end(JSON.stringify({ dailySleepDTO: { calendarDate: date, sleepTimeSeconds: 27000, deepSleepSeconds: 5400, sleepScores: { overall: { value: 81 } } } }));
+        return res.end(JSON.stringify({
+          dailySleepDTO: { id: 1, calendarDate: date, sleepTimeSeconds: 27000, deepSleepSeconds: 5400, napTimeSeconds: date === "2026-11-26" ? 1800 : 0, sleepScores: { overall: { value: 81 } }, sleepNeed: { actual: 470, baseline: 480 } },
+          skinTempDataExists: true, avgSkinTempDeviationC: 0.3, wellnessSpO2SleepSummaryDTO: { averageSpO2: 95.4, lowestSpO2: 89 },
+        }));
+      if (u.pathname === "/activitylist-service/activities/search/activities") {
+        seen.push(`activities ${u.searchParams.get("startDate")}..${u.searchParams.get("endDate")} @${u.searchParams.get("start")}`);
+        if (u.searchParams.get("start") !== "0") return res.end("[]");
+        return res.end(JSON.stringify([
+          { activityId: 11, activityName: "Morning Run", startTimeLocal: "2026-11-25 07:10:00", activityType: { typeKey: "running" }, duration: 2700, distance: 8100, averageHR: 141, activityTrainingLoad: 96.4, aerobicTrainingEffect: 3.1, trainingEffectLabel: "TEMPO" },
+          { activityId: 12, startTimeLocal: "2026-11-25 18:00:00", activityType: { typeKey: "strength_training" }, duration: 2400, activityTrainingLoad: 31 },
+        ]));
+      }
+      if (u.pathname.startsWith("/metrics-service/metrics/maxmet/daily/"))
+        return res.end(JSON.stringify([{ userId: 1, generic: { calendarDate: "2026-11-25", vo2MaxPreciseValue: 48.6, vo2MaxValue: 49 }, cycling: { calendarDate: "2026-11-25", vo2MaxPreciseValue: 52.1 } }]));
+      if (u.pathname === "/metrics-service/metrics/endurancescore/stats") { res.statusCode = 500; return res.end(); } // a watch without it
+      if (u.pathname.startsWith("/metrics-service/metrics/trainingstatus/aggregated/"))
+        return res.end(JSON.stringify({ mostRecentTrainingStatus: { latestTrainingStatusData: { "99": { calendarDate: date, trainingStatusFeedbackPhrase: "PRODUCTIVE_2", primaryTrainingDevice: true, acuteTrainingLoadDTO: { dailyTrainingLoadAcute: 410, dailyTrainingLoadChronic: 360, dailyAcuteChronicWorkloadRatio: 1.1 } } } } }));
       if (u.pathname.startsWith("/hrv-service/hrv/")) { if (date === "2026-11-24") { res.statusCode = 204; return res.end(); } return res.end(JSON.stringify({ hrvSummary: { calendarDate: date, lastNightAvg: 58 } })); }
       if (u.pathname.startsWith("/metrics-service/metrics/trainingreadiness/")) return res.end(JSON.stringify([{ calendarDate: date, score: 71, level: "MODERATE" }]));
       res.statusCode = 404; res.end();
@@ -291,6 +307,16 @@ describe("Garmin client (against a local mock of the sign-in flow)", () => {
     expect(r.days).toHaveLength(3);
     expect(r.days[2]).toMatchObject({ date: "2026-11-26", steps: 9000, rhr: 51, stress: 28, bodyBattery: 82, sleepHours: 7.5, sleepScore: 81, hrv: 58, garminReadiness: 71, source: "garmin-sync" });
     expect(r.days[0].hrv).toBeUndefined(); // 204 for that day
+    // naps, sleep need, SpO2 and skin temperature come with the sleep request
+    expect(r.days[2]).toMatchObject({ napMin: 30, sleepNeedH: 7.83, spo2: 95.4, spo2Low: 89, skinTemp: 0.3 });
+    expect(r.days[0].napMin).toBe(0);
+    // once per sync: activities (with each day's load), VO2 max (running, not cycling) and training status
+    expect(r.activities?.map((x) => [x.id, x.type, x.durationMin, x.load])).toEqual([["11", "running", 45, 96], ["12", "strength_training", 40, 31]]);
+    expect(r.days[1]).toMatchObject({ date: "2026-11-25", trainingLoad: 127, trainingMin: 85, vo2max: 48.6 });
+    expect(r.days[2]).toMatchObject({ trainingLoad: 0, trainingMin: 0 });
+    expect(r.fitness).toEqual({ date: "2026-11-26", status: "Productive", acuteLoad: 410, chronicLoad: 360, ratio: 1.1 });
+    expect(r.failed).toBe(0); // the endurance score endpoint failing doesn't count: not every watch has it
+    expect(m.seen).toContain("activities 2026-11-24..2026-11-26 @0");
     const chunks: number[] = [];
     await syncGarmin(g, secrets, "2026-11-14", "2026-11-26", "tester", () => undefined, 0, (p) => chunks.push(p.days.length));
     expect(chunks).toEqual([5, 10]); // saved after day 5 and day 10 of 13, then the final result

@@ -1,4 +1,4 @@
-import type { Account, AccountState, CheckIn, Decision, Flow, HealthDay, PnlParts, PositionTrip, Trade, ValuePoint } from "./types";
+import type { Account, AccountState, CheckIn, Decision, Flow, GarminActivity, GarminFitness, HealthDay, PnlParts, PositionTrip, Trade, ValuePoint } from "./types";
 import { markToMarket } from "./portfolio";
 import { readinessSeries } from "./readiness";
 import { addDays, clamp, gauss, mulberry32, parseISODate, toISODate, today } from "./stats";
@@ -15,12 +15,18 @@ import { dailyFromSeries } from "./history";
 interface Market { coin: string; px: number }
 const MARKETS: Market[] = [{ coin: "BTC", px: 96_000 }, { coin: "ETH", px: 3_350 }, { coin: "SOL", px: 188 }, { coin: "HYPE", px: 38 }];
 
-export interface DemoData { health: HealthDay[]; trades: Trade[]; checkins: CheckIn[]; trips: PositionTrip[] }
+export interface DemoData { health: HealthDay[]; trades: Trade[]; checkins: CheckIn[]; trips: PositionTrip[]; activities: GarminActivity[]; fitness: GarminFitness }
 
 export function generateDemo(endDate = today(), days = 180, seed = 7): DemoData {
   const rand = mulberry32(seed);
   const N = () => gauss(rand);
+  // A second stream for the newer fields (naps, SpO2, skin temperature, fitness, activities),
+  // so the original metrics and the trading history keep their exact values.
+  const rand2 = mulberry32(seed + 101);
+  const N2 = () => gauss(rand2);
   const health: HealthDay[] = [];
+  const activities: GarminActivity[] = [];
+  let prevShort = false;
 
   // life events, in days before endDate
   const busy = [[132, 120], [44, 33]]; // two crunch periods
@@ -53,15 +59,45 @@ export function generateDemo(endDate = today(), days = 180, seed = 7): DemoData 
     const bodyBattery = clamp(sleepScore * 0.72 + 27 - 9 * fatigue - 9 * s - 18 * sick + N() * 4, 12, 100);
     const steps = Math.max(1200, 6800 + (run ? (long ? 15500 : 8200) : 0) + (weekend ? 1500 : 0) - sick * 4000 + N() * 2100);
 
+    // Training: the runs above, plus strength on some Mondays and Wednesdays and a ride on some Saturdays.
+    const sessions: { type: string; name: string; min: number; load: number; km?: number; hr: number; te: number; label: string; hour: number }[] = [];
+    if (run) {
+      const min = long ? 92 + N2() * 10 : 44 + N2() * 7;
+      sessions.push({ type: "running", name: long ? "Long run" : "Easy run", min, load: long ? 205 + N2() * 25 : 88 + N2() * 18, km: min / (long ? 5.7 : 5.4), hr: long ? 146 : 139, te: long ? 3.8 : 2.9, label: long ? "AEROBIC_BASE" : "RECOVERY", hour: weekend ? 9 : 7 });
+    }
+    if (!sick && (dow === 1 || dow === 3) && rand2() < 0.55) sessions.push({ type: "strength_training", name: "Strength", min: 42 + N2() * 6, load: 38 + N2() * 9, hr: 112, te: 1.9, label: "ANAEROBIC_CAPACITY", hour: 18 });
+    if (!sick && !away && dow === 6 && !run && rand2() < 0.5) sessions.push({ type: "road_biking", name: "Saturday ride", min: 105 + N2() * 20, load: 170 + N2() * 30, km: 48 + N2() * 6, hr: 134, te: 3.4, label: "TEMPO", hour: 10 });
+    for (const [k, x] of sessions.entries()) {
+      const hh = String(x.hour).padStart(2, "0");
+      activities.push({
+        id: `demo-${date}-${k}`, start: `${date}T${hh}:${String(5 + k * 7).padStart(2, "0")}`, date, type: x.type, name: x.name,
+        durationMin: round(x.min, 1), ...(x.km ? { distanceKm: round(x.km, 2) } : {}), kcal: round(x.min * 10.5), avgHr: round(x.hr + N2() * 4), maxHr: round(x.hr + 22 + N2() * 5),
+        aerobicTE: round(clamp(x.te + N2() * 0.3, 0, 5), 1), anaerobicTE: round(clamp(0.6 + rand2() * 0.9, 0, 5), 1), load: round(Math.max(10, x.load)), label: x.label,
+        bodyBattery: round(-x.min * 0.22), demo: true,
+      });
+    }
+    const nap = (weekend && rand2() < 0.32) || (prevShort && rand2() < 0.4) || rand2() < 0.05 ? round(18 + rand2() * 45) : 0;
+    prevShort = sleepHours < 6.4;
+    const progress = (days - 1 - i) / Math.max(1, days - 1);
+
     health.push({
       date,
+      napMin: nap,
+      sleepNeedH: round(clamp(7.9 + 0.35 * fatigue + (sleepHours < 6.5 ? 0.3 : 0) - nap / 120 + N2() * 0.1, 7, 9.5), 1),
+      spo2: round(clamp(95.6 + N2() * 0.7 - sick * 2.6 - away * 1.8 - (drink ? 0.6 : 0), 86, 99)),
+      spo2Low: round(clamp(91 + N2() * 1.4 - sick * 4 - away * 3, 78, 97)),
+      skinTemp: round(N2() * 0.14 + sick * 1.1 + (drink ? 0.35 : 0) + fatigue * 0.06, 1),
+      ...(run ? { vo2max: round(47.1 + progress * 1.9 - sick * 0.4 + N2() * 0.15, 1) } : {}),
+      endurance: round(6050 + progress * 420 + fatigue * 25 - sick * 80 + N2() * 12),
+      trainingLoad: round(sessions.reduce((s, x) => s + Math.max(10, x.load), 0)),
+      trainingMin: round(sessions.reduce((s, x) => s + x.min, 0)),
       hrv: round(hrv), rhr: round(rhr),
       sleepHours: round(sleepHours, 2), deepHours: round(sleepHours * deepR, 2), remHours: round(sleepHours * remR, 2),
       lightHours: round(sleepHours * (1 - deepR - remR), 2), awakeHours: round(clamp(0.35 + N() * 0.15 + s * 0.2, 0.05, 1.2), 2),
       sleepScore: round(sleepScore), stress: round(stress), bodyBattery: round(bodyBattery),
       bodyBatteryLow: round(clamp(bodyBattery - 48 - intensity * 0.15 + N() * 7, 5, 60)),
       steps: round(steps), activeKcal: round(steps * 0.038 + (run ? 380 : 0) + N() * 60),
-      intensityMin: round(Math.max(0, intensity)), respiration: round(14.4 + sick * 1.6 + N() * 0.4, 1),
+      intensityMin: round(Math.max(0, intensity)), respiration: round(14.4 + sick * 1.6 + N() * 0.4 + (drink ? 0.3 : 0), 1),
       source: "demo",
     });
   }
@@ -130,7 +166,14 @@ export function generateDemo(endDate = today(), days = 180, seed = 7): DemoData 
     });
   }
   const trades = tripsToTrades(trips, localIso, "demo");
-  return { health, trades, checkins, trips };
+  const load = (lastDays: number) => health.slice(-lastDays).reduce((s, h) => s + (h.trainingLoad ?? 0), 0);
+  const acute = load(7), chronic = load(28) / 4;
+  const ratio = chronic > 0 ? acute / chronic : 1;
+  const fitness: GarminFitness = {
+    date: endDate, demo: true, acuteLoad: round(acute), chronicLoad: round(chronic), ratio: round(ratio, 1),
+    status: ratio > 1.5 ? "Overreaching" : ratio > 1.1 ? "Productive" : ratio > 0.8 ? "Maintaining" : "Recovery",
+  };
+  return { health, trades, checkins, trips, activities, fitness };
 }
 
 const localIso = (ms: number) => {

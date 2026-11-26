@@ -1,7 +1,7 @@
 import { createContext, createElement, useContext, useMemo, type ReactNode } from "react";
 import { useStore } from "./store";
-import { byDate, summarize, TREND_METRICS, type TrendSummary } from "../core/metrics";
-import { readinessSeries, type Readiness } from "../core/readiness";
+import { byDate, fillLevels, summarize, TREND_METRICS, type TrendSummary } from "../core/metrics";
+import { bodySignals, readinessSeries, type BodySignal, type Readiness } from "../core/readiness";
 import { joinDays, forecastEdge, type JoinedDay, type EdgeForecast } from "../core/edge";
 import { edgeDays, edgeTrades } from "../core/portfolio";
 import { tradeDate, type TradingDay } from "../core/trading";
@@ -18,6 +18,10 @@ export interface Analytics {
   isToday: boolean;
   todayHealth?: HealthDay;
   todayReadiness?: Readiness;
+  /** Overnight strain signals this morning. */
+  todaySignals: BodySignal[];
+  /** Health days with VO2 max and endurance carried forward between Garmin's updates. */
+  health: HealthDay[];
   todayTrades: Trade[];
   /** Closed positions from accounts that count toward Edge. */
   trades: Trade[];
@@ -34,7 +38,8 @@ export interface Analytics {
 }
 
 function useComputeAnalytics(): Analytics {
-  const { health, checkins, settings, accounts, states } = useStore();
+  const { health: stored, checkins, settings, accounts, states } = useStore();
+  const health = useMemo(() => fillLevels(stored), [stored]);
   const trades = useMemo(() => edgeTrades(accounts, states), [accounts, states]);
   const days = useMemo(() => edgeDays(accounts, states), [accounts, states]);
 
@@ -47,13 +52,14 @@ function useComputeAnalytics(): Analytics {
     const joined = joinDays(health, days, checkins);
     const tradingDays = days;
     const trends = Object.fromEntries(TREND_METRICS.map((k) => [k, summarize(health, k, asOf)])) as Record<MetricKey, TrendSummary>;
-    return { asOf, isToday: asOf === now, hmap, readiness, joined, tradingDays, trends };
+    return { asOf, isToday: asOf === now, hmap, readiness, joined, tradingDays, trends, health };
   }, [health, days, checkins]);
 
   const derived = useMemo(() => {
     const { asOf, hmap, readiness, joined, tradingDays } = base;
     const todayHealth = hmap.get(asOf);
     const todayReadiness = readiness.get(asOf);
+    const todaySignals = bodySignals(asOf, hmap);
     const todayTrades = trades.filter((t) => tradeDate(t) === today());
     const edge = accounts.filter((x) => x.inEdge);
     const pnlToday = edge.length ? summarizeRange(edge, states, startOfDay(today()), Date.now(), 24).pnl : 0;
@@ -61,7 +67,7 @@ function useComputeAnalytics(): Analytics {
     const history = joined.filter((j) => j.date < asOf);
     const forecast = forecastEdge(history, todayHealth, todayReadiness);
     const insights = buildInsights({ asOf, health, trades, checkins, joined: history, tradingDays, readiness });
-    return { todayHealth, todayReadiness, todayTrades, pnlToday, forecast, insights, trades };
+    return { todayHealth, todayReadiness, todaySignals, todayTrades, pnlToday, forecast, insights, trades };
   }, [base, health, trades, checkins, days, accounts, states]);
 
   const ruleCtx = useMemo((): RuleContext => {
@@ -87,7 +93,7 @@ function useComputeAnalytics(): Analytics {
       return { coin: t.coin, pnl: t.pnl, share: -t.pnl / Math.max(1, at), closedAt: t.closedAt! };
     })).filter((b) => g.bigLossPct > 0 && b.share * 100 >= g.bigLossPct).sort((x, y) => y.closedAt - x.closedAt)[0];
     return {
-      readiness: derived.todayReadiness, health: derived.todayHealth, entriesToday, value,
+      readiness: derived.todayReadiness, health: derived.todayHealth, signals: derived.todaySignals, entriesToday, value,
       drawdown: { amount, pct: peakValue > 0 ? (amount / peakValue) * 100 : 0, peakAt: amount > 0 && peakIdx >= 0 ? r.rows[peakIdx].t : undefined },
       exposure: { notional, largest }, bigLoss: big, now,
     };

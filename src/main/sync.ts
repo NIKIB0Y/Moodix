@@ -1,9 +1,8 @@
-import type { Account, AccountState, HealthDay, ISODate, SyncStatus } from "../core/types";
-import type { GarminSecrets } from "../core/vaultdata";
+import type { Account, AccountState, ISODate, SyncStatus } from "../core/types";
 import { emptyState } from "../core/types";
-import type { VaultData } from "../core/vaultdata";
+import { GARMIN_DATA_VERSION, type VaultData } from "../core/vaultdata";
 import type { NetClient } from "./http";
-import { GarminClient, GarminError, syncGarmin } from "./garmin";
+import { GarminClient, GarminError, mergeActivities, syncGarmin, type GarminSyncResult } from "./garmin";
 import { PriceService, isolationFor, type SyncCtx } from "./accounts/common";
 import { syncHyperliquid } from "./accounts/hyperliquid";
 import { syncDydx } from "./accounts/dydx";
@@ -84,23 +83,38 @@ export class SyncEngine {
       const g = d0.garmin;
       if (g.secrets && (!only || only.garmin)) {
         const d = this.host.data()!;
-        const last = d.health.filter((h) => h.source === "garmin-sync").map((h) => h.date).sort().pop();
-        const from: ISODate = last ? addDays(last, -2) : addDays(today(), -(d.settings.garminInitialDays - 1));
-        this.set({ step: "Garmin" });
+        const synced = d.health.filter((h) => h.source === "garmin-sync").map((h) => h.date).sort();
+        const last = synced.at(-1);
+        const initialFrom = addDays(today(), -(d.settings.garminInitialDays - 1));
+        // Days synced before Moodix read naps, SpO2, skin temperature, VO2 max and activities are fetched
+        // again once (resuming where an interrupted catch-up stopped).
+        const backfill = !!last && (g.dataVersion ?? 1) < GARMIN_DATA_VERSION;
+        const backfillFrom = synced[0] > initialFrom ? synced[0] : initialFrom;
+        const from: ISODate = !last ? initialFrom
+          : backfill ? [g.backfillNext ?? backfillFrom, addDays(last, -2)].sort()[0]
+          : addDays(last, -2);
+        const to = today();
+        this.set({ step: backfill ? "Garmin · fetching naps, SpO2, skin temperature and fitness for past days" : "Garmin" });
         try {
-          const save = (r: { days: HealthDay[]; secrets: GarminSecrets; displayName: string }) => {
+          const save = (r: GarminSyncResult) => {
             if (!alive()) return;
             const cur = this.host.data()!;
             cur.health = mergeHealth(r.days, cur.health.filter((h) => h.source !== "demo"));
-            cur.garmin = { ...cur.garmin, secrets: r.secrets, displayName: r.displayName };
+            cur.garmin = { ...cur.garmin, secrets: r.secrets, displayName: r.displayName, ...(backfill && r.doneThrough ? { backfillNext: addDays(r.doneThrough, 1) } : {}) };
             this.host.changed();
           };
-          const r = await syncGarmin(this.host.garmin, g.secrets, from, today(), g.displayName,
-            (done, total) => alive() && this.set({ step: `Garmin · day ${done} of ${total}` }), undefined, save);
+          const r = await syncGarmin(this.host.garmin, g.secrets, from, to, g.displayName,
+            (done, total) => alive() && this.set({ step: backfill ? `Garmin · catching up on new data, day ${done} of ${total}` : `Garmin · day ${done} of ${total}` }), undefined, save);
           if (!alive()) return;
           const cur = this.host.data()!;
           cur.health = mergeHealth(r.days, cur.health.filter((h) => h.source !== "demo"));
-          cur.garmin = { ...cur.garmin, secrets: r.secrets, displayName: r.displayName, lastSync: new Date().toISOString(), error: r.failed ? `${r.failed} requests failed; they'll be retried next sync.` : undefined };
+          cur.activities = mergeActivities(cur.activities.filter((a) => !a.demo), r.activities, from, to);
+          const { backfillNext: _b, ...rest } = cur.garmin;
+          cur.garmin = {
+            ...rest, secrets: r.secrets, displayName: r.displayName, lastSync: new Date().toISOString(), dataVersion: GARMIN_DATA_VERSION,
+            fitness: r.fitness ?? (cur.garmin.fitness?.demo ? undefined : cur.garmin.fitness),
+            error: r.failed ? `${r.failed} requests failed; they'll be retried next sync.` : undefined,
+          };
           this.host.changed();
         } catch (e) {
           if (!alive()) return;

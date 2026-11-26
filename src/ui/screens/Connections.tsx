@@ -25,7 +25,7 @@ export function ConnectionsScreen({ onGarmin, onAdd }: { onGarmin(): void; onAdd
         <Widget title="Garmin" badge={g.connected ? <Badge tone={g.error ? "neg" : "pos"}>{g.error ? "Problem" : "Connected"}</Badge> : <Badge tone="neutral">Not connected</Badge>}>
           <ul className="halo-rows">
             <Row icon="watch" tint="#111" title={g.connected ? (g.displayName ?? g.email ?? "Garmin Connect") : "Garmin Connect"}
-              sub={g.connected ? `${g.email ?? ""}${g.lastSync ? ` · synced ${timeAgo(g.lastSync)}` : " · first sync running"}` : "Daily HRV, sleep, stress, Body Battery and activity, synced automatically."}>
+              sub={g.connected ? `${g.email ?? ""}${g.lastSync ? ` · synced ${timeAgo(g.lastSync)}` : " · first sync running"}` : "HRV, sleep and naps, stress, Body Battery, SpO2, skin temperature, VO2 max, endurance score and your activities, synced automatically."}>
               {g.connected
                 ? <><GlassButton small onClick={() => bridge.syncNow({ garmin: true })} disabled={s.sync.running}>Sync</GlassButton><GlassButton small onClick={() => bridge.garminDisconnect()}>Disconnect</GlassButton></>
                 : <GlassButton small prominent onClick={onGarmin}>Connect</GlassButton>}
@@ -33,9 +33,9 @@ export function ConnectionsScreen({ onGarmin, onAdd }: { onGarmin(): void; onAdd
           </ul>
           {g.error && <div className="mx-callout mx-callout--warn"><b>Garmin sync</b><span>{g.error}</span></div>}
           <p className="mx-foot">Moodix syncs every {s.settings.syncEveryHours} h while unlocked and refreshes the last 3 days each time. Your Garmin password is never stored, only a sign-in token inside the encrypted vault. {s.settings.network.tor === "off" ? "" : s.settings.network.garminDirect ? "Garmin connects directly (set in Security); everything else uses Tor." : "Garmin is set to go through Tor, which Garmin blocks. To sync Garmin, let Garmin alone connect directly in Security."}</p>
-          <div className="mx-coverage" aria-label="Coverage of each metric over the last 30 days">
+          <div className="mx-coverage" aria-label="Coverage of each metric over the last 30 days" title="Share of the last 30 days with a value. Metrics at 0% aren't recorded by your watch, or the feature is off on it.">
             {TREND_METRICS.map((k) => {
-              const c = coverage(s.health, k, a.asOf);
+              const c = coverage(a.health, k, a.asOf);
               return (
                 <div key={k} className="mx-coverage__row">
                   <span>{METRICS[k].short}</span>
