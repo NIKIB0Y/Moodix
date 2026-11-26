@@ -402,6 +402,11 @@
 @property --orb-4 { syntax: "<color>"; inherits: true; initial-value: #1fff61; }
 @property --orb-5 { syntax: "<color>"; inherits: true; initial-value: #e8f542; }
 @property --orb-spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+/* Where the two inner washes sit; they drift slowly so the colours mix like ink in water. */
+@property --orb-ax { syntax: "<percentage>"; inherits: false; initial-value: 46%; }
+@property --orb-ay { syntax: "<percentage>"; inherits: false; initial-value: 44%; }
+@property --orb-bx { syntax: "<percentage>"; inherits: false; initial-value: 62%; }
+@property --orb-by { syntax: "<percentage>"; inherits: false; initial-value: 64%; }
 
 /* ---- Mood orb: the hero ---- */
 .halo-orb {
@@ -410,29 +415,45 @@
   transition: --orb-1 1.2s var(--halo-ease), --orb-2 1.2s var(--halo-ease), --orb-3 1.2s var(--halo-ease), --orb-4 1.2s var(--halo-ease), --orb-5 1.2s var(--halo-ease);
 }
 .halo-orb::before, .halo-orb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; }
-/* glow */
+/* glow: kept off the edge so the sphere itself stays crisp */
 .halo-orb::before {
-  inset: -14%;
-  background: radial-gradient(circle, var(--orb-4) 0 30%, transparent 68%);
-  filter: blur(calc(var(--size) * 0.1)); opacity: 0.45;
+  inset: -12%;
+  background: radial-gradient(circle, var(--orb-4) 0 34%, transparent 66%);
+  filter: blur(calc(var(--size) * 0.09)); opacity: 0.3;
+  animation: halo-orb-glow 10s ease-in-out infinite;
 }
-/* body: radial core + rotating conic rim, softened */
+/*
+ * body: a sharp-edged sphere (no blur filter) whose inside is soft washes of the mood colours.
+ * The core and a second wash drift slowly, the rim colours turn once every 40 s and the
+ * whole orb breathes, so it feels alive without anything moving fast.
+ */
 .halo-orb::after {
   background:
-    radial-gradient(circle at 34% 28%, rgba(255,255,255,0.55) 0 6%, transparent 22%),
-    radial-gradient(circle at 48% 46%, var(--orb-1) 0 12%, color-mix(in srgb, var(--orb-2) 80%, transparent) 26%, transparent 50%),
-    radial-gradient(circle at 50% 50%, transparent 0 58%, color-mix(in srgb, var(--orb-5) 85%, transparent) 78%, var(--orb-5) 100%),
+    radial-gradient(circle at 33% 26%, rgba(255,255,255,0.62) 0 4%, rgba(255,255,255,0.18) 13%, transparent 24%),
+    radial-gradient(circle at var(--orb-ax) var(--orb-ay), var(--orb-1) 0 9%, color-mix(in srgb, var(--orb-2) 78%, transparent) 23%, transparent 47%),
+    radial-gradient(circle at var(--orb-bx) var(--orb-by), color-mix(in srgb, var(--orb-3) 85%, transparent) 0 11%, transparent 40%),
+    radial-gradient(circle at 50% 50%, transparent 0 60%, color-mix(in srgb, var(--orb-5) 80%, transparent) 82%, var(--orb-5) 100%),
     conic-gradient(from var(--orb-spin), var(--orb-3), var(--orb-4), var(--orb-5), var(--orb-4), var(--orb-2), var(--orb-3));
-  filter: blur(calc(var(--size) * 0.012)) saturate(1.15);
-  box-shadow: inset 0 calc(var(--size) * -0.05) calc(var(--size) * 0.08) color-mix(in srgb, var(--orb-1) 45%, transparent),
-              inset 0 calc(var(--size) * 0.04) calc(var(--size) * 0.06) rgba(255,255,255,0.55);
-  animation: halo-orb-spin 12s linear infinite, halo-orb-wobble 6s ease-in-out infinite;
+  filter: saturate(1.12);
+  box-shadow: inset 0 calc(var(--size) * -0.06) calc(var(--size) * 0.1) color-mix(in srgb, var(--orb-1) 40%, transparent),
+              inset 0 calc(var(--size) * 0.05) calc(var(--size) * 0.08) rgba(255,255,255,0.45),
+              inset 0 0 0 1px rgba(255,255,255,0.16);
+  animation: halo-orb-spin 40s linear infinite, halo-orb-drift 26s ease-in-out infinite alternate, halo-orb-breathe 10s ease-in-out infinite;
 }
 @keyframes halo-orb-spin { to { --orb-spin: 360deg; } }
-@keyframes halo-orb-wobble {
-  0%, 100% { border-radius: 50% 50% 50% 50% / 50% 50% 50% 50%; transform: rotate(0deg) scale(1); }
-  33% { border-radius: 52% 48% 47% 53% / 49% 53% 47% 51%; transform: rotate(4deg) scale(1.015); }
-  66% { border-radius: 48% 52% 53% 47% / 52% 47% 53% 48%; transform: rotate(-3deg) scale(0.99); }
+@keyframes halo-orb-drift {
+  0%   { --orb-ax: 43%; --orb-ay: 41%; --orb-bx: 66%; --orb-by: 66%; }
+  30%  { --orb-ax: 60%; --orb-ay: 49%; --orb-bx: 34%; --orb-by: 60%; }
+  65%  { --orb-ax: 44%; --orb-ay: 62%; --orb-bx: 63%; --orb-by: 33%; }
+  100% { --orb-ax: 57%; --orb-ay: 37%; --orb-bx: 33%; --orb-by: 44%; }
+}
+@keyframes halo-orb-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.025); }
+}
+@keyframes halo-orb-glow {
+  0%, 100% { opacity: 0.26; transform: scale(1); }
+  50% { opacity: 0.36; transform: scale(1.04); }
 }
 
 /* ---- Filled widget card (in-app) ---- */
@@ -545,3 +566,9 @@
 /* ---- Blur out (scene exit) ---- */
 @keyframes halo-blur-out { to { opacity: 0; filter: blur(12px); } }
 .halo-blur-out { animation: halo-blur-out 600ms var(--halo-ease) both; }
+
+/* Reduced motion: no breathing or turning, only the slow colour wash inside the orb. */
+@media (prefers-reduced-motion: reduce) {
+  .halo-orb::after { animation: halo-orb-drift 26s ease-in-out infinite alternate; }
+  .halo-orb::before { animation: none; }
+}

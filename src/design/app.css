@@ -107,7 +107,7 @@ h1, h2, h3, p { margin: 0; }
 .mx-sidebar__now small { font-size: 11px; color: var(--halo-label-2); }
 .mx-sidebar__now b { font-size: 14px; font-weight: 600; }
 .mx-sidebar__score { font-size: 20px; color: var(--halo-metric); font-variant-numeric: tabular-nums; }
-.mx-sidebar__now .halo-orb::after { animation-duration: 16s, 8s; }
+.mx-sidebar__now .halo-orb::after { animation-duration: 40s, 26s, 10s; }
 
 .mx-main { grid-column: 2; position: relative; overflow: hidden; z-index: 1; }
 .mx-edge.lg-edge { height: 92px; z-index: 22; }
