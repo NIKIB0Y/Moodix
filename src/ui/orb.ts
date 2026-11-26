@@ -1,11 +1,15 @@
 /*
- * The mood orb as a stirred pot of colour.
+ * The mood orb: the original gradient orb, slowly stirred.
  *
- * Every colour of every mood in the mix gets its own soft noise field. All fields are pushed
- * around by the same slowly changing swirl (domain-warped noise plus a gentle back-and-forth
- * vortex), and at each point the colours compete by field strength plus their share of the mix,
- * so a colour holding 30 % of the mood covers about 30 % of the orb. Nothing loops: the swirl
- * drifts through noise space, so the pattern never repeats.
+ * Like the CSS orb it started as, its colour comes from one gradient through the leading mood's
+ * palette, core → ring → rim. Slow, round currents and a gentle back-and-forth stir bend the
+ * gradient, so the colours run into each other like paint. Every so often a soft, round patch
+ * swells up somewhere, shifted to another part of the palette (a bit of the core welling up near
+ * the rim, say), then spreads out and melts back into the gradient while new ones come up
+ * elsewhere. Patches sit on the sphere, so near the edge they're foreshortened like spots on a
+ * ball. A mood the morning is close to colours about its share of the patches. Colours only ever
+ * blend into their neighbours, so the orb keeps the original's few, soft colours, and nothing
+ * loops: each patch's place and timing come from its slot and cycle.
  *
  * The edge is clipped by CSS at screen resolution, so it stays sharp even if the field renders
  * at a lower resolution on slow (software) GPUs. Without WebGL the CSS orb is used instead.
@@ -23,22 +27,29 @@ export const ORB_PALETTES: Record<OrbPalette, string[]> = {
   red: ["#d81b0c", "#f0381a", "#ff6a2b", "#ff9a3a", "#ffc23a"],
   purple: ["#4b3fd0", "#645ad8", "#8a6df0", "#c08bf5", "#f5a3d8"],
 };
-const ORDER: OrbPalette[] = ["blue", "green", "orange", "red", "purple"];
-/** How a mood's share splits over its five colours (core-heavy, like the original orb). */
-const SPLIT = [0.26, 0.24, 0.2, 0.16, 0.14];
-const SLOTS = ORDER.length * SPLIT.length;
+/** The one colour a close mood's patches carry (its most typical one). */
+const ACCENT: Record<OrbPalette, number> = { blue: 1, green: 1, orange: 1, red: 1, purple: 2 };
+/** A close mood needs at least this share before any patches take its colour. */
+const ACCENT_MIN = 0.18;
+const MAX_ACCENTS = 2;
+/** Patches that can be up at once. */
+const PATCHES = 4;
 
 const hex = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number];
 
-/** Per-slot weights (25 = 5 palettes × 5 colours) for a mood mix; no mood means the calm blue default. */
-export function orbWeights(mix: MoodShare[] | undefined, mood?: Mood): number[] {
-  const shares = mix?.length ? mix : [{ mood: mood ?? "calm", w: 1 }];
-  const w = new Array<number>(SLOTS).fill(0);
-  for (const s of shares) {
-    const p = ORDER.indexOf(MOOD_META[s.mood].orb as OrbPalette);
-    SPLIT.forEach((f, j) => { w[p * SPLIT.length + j] += s.w * f; });
-  }
-  return w;
+/**
+ * The orb's colours for a mood mix, as one flat vector (so it can be eased frame by frame):
+ * 5 palette colours (15 numbers, core → rim), then 2 accent colours (6) and the share of patches
+ * that take each (2, 0–1).
+ * No mood means the calm blue default.
+ */
+export function orbState(mix: MoodShare[] | undefined, mood?: Mood): number[] {
+  const shares = [...(mix?.length ? mix : [{ mood: mood ?? "calm", w: 1 }])].sort((a, b) => b.w - a.w);
+  const main = MOOD_META[shares[0].mood].orb as OrbPalette;
+  const accents = shares.slice(1).filter((s) => s.w >= ACCENT_MIN && MOOD_META[s.mood].orb !== main).slice(0, MAX_ACCENTS)
+    .map((s) => { const p = MOOD_META[s.mood].orb as OrbPalette; return { c: hex(ORB_PALETTES[p][ACCENT[p]]), w: s.w }; });
+  while (accents.length < MAX_ACCENTS) accents.push({ c: hex(ORB_PALETTES[main][2]), w: 0 });
+  return [...ORB_PALETTES[main].flatMap(hex), ...accents.flatMap((a) => a.c), ...accents.map((a) => a.w)];
 }
 
 const VERT = `attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }`;
@@ -51,8 +62,9 @@ precision mediump float;
 #endif
 uniform vec2 u_res;
 uniform float u_t;
-uniform vec3 u_col[${SLOTS}];
-uniform float u_w[${SLOTS}];
+uniform vec3 u_pal[5];
+uniform vec3 u_acc[${MAX_ACCENTS}];
+uniform float u_w[${MAX_ACCENTS}];
 
 vec2 hash2(vec2 p) {
   p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
@@ -64,61 +76,78 @@ float gnoise(vec2 p) {
   return mix(mix(dot(hash2(i), f), dot(hash2(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0)), u.x),
              mix(dot(hash2(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0)), dot(hash2(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0)), u.x), u.y);
 }
-float fbm(vec2 p) {
-  float v = 0.0, a = 0.55;
-  for (int i = 0; i < 3; i++) { v += a * gnoise(p); p = p * 2.02 + vec2(1.7, 9.2); a *= 0.5; }
-  return v;
-}
+float hash1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+
+/** The mood's gradient, core (0) → rim (1), with soft steps between its five colours. */
+vec3 palette(float x) {
+  float k = clamp(x, 0.0, 1.0) * 4.0;
+  vec3 c = u_pal[0];
+  c = mix(c, u_pal[1], smoothstep(0.0, 1.0, k));
+  c = mix(c, u_pal[2], smoothstep(1.0, 2.0, k));
+  c = mix(c, u_pal[3], smoothstep(2.0, 3.0, k));
+  c = mix(c, u_pal[4], smoothstep(3.0, 4.0, k));
+  return c;
+}
+
+/** Where in the gradient a point sits: mostly its distance from a drifting centre, bent by the flow. */
+float gradientAt(vec2 uv, float t) {
+  float r = length(uv);
+  float z = sqrt(max(0.0, 1.0 - min(r, 1.0) * min(r, 1.0)));
+  // On a sphere: the pattern compresses toward the edge.
+  vec2 p = uv * (1.0 + 0.4 * (1.0 - z));
+  // The stir: a slow vortex that turns one way, then the other, strongest in the middle.
+  p = rot((0.7 * sin(t * 0.11) + 0.4 * sin(t * 0.047 + 1.3)) * (1.0 - r * r) + t * 0.03) * p;
+  // Slow, round currents (broad noise only, so nothing gets drawn out into points).
+  vec2 q = vec2(gnoise(p * 0.7 + vec2(0.0, t * 0.08)), gnoise(p * 0.7 + vec2(5.2, 1.3) - t * 0.07));
+  vec2 P = p + 0.7 * q;
+  vec2 centre = 0.15 * vec2(sin(t * 0.07 + 0.5), cos(t * 0.059));
+  return length(uv - centre) * 0.92 + 0.55 * gnoise(P * 0.85 + vec2(3.1, 7.7)) + 0.12 * gnoise(P * 1.3 - vec2(t * 0.05, 0.0));
+}
 
 void main() {
   vec2 uv = (gl_FragCoord.xy / u_res) * 2.0 - 1.0;
   float r = length(uv);
   float z = sqrt(max(0.0, 1.0 - min(r, 1.0) * min(r, 1.0)));
+  vec3 n = vec3(uv, z);
   float t = u_t;
 
-  // On a sphere: the pattern compresses toward the edge.
-  vec2 p = uv * (1.15 + 0.45 * (1.0 - z));
-  // The stir: a slow vortex that turns one way, then the other, strongest in the middle.
-  p = rot((0.9 * sin(t * 0.11) + 0.5 * sin(t * 0.047 + 1.3)) * (1.0 - r * r) + t * 0.035) * p;
-  // Domain warp: the colours get dragged along the currents.
-  vec2 q = vec2(fbm(p * 1.1 + vec2(0.0, t * 0.05)), fbm(p * 1.1 + vec2(5.2, 1.3) - t * 0.043));
-  vec2 w = vec2(fbm(p * 1.3 + 1.8 * q + vec2(1.7, 9.2) + t * 0.031), fbm(p * 1.3 + 1.8 * q + vec2(8.3, 2.8) - t * 0.037));
-  vec2 P = p + 2.1 * w;
+  float x = gradientAt(uv, t);
 
-  // Each colour's field, plus its share of the mix; core colours lean to the middle, rim colours outward.
-  // A steep field against a matching multiple of the log share keeps colours distinct (not averaged
-  // to grey) while each covers about its share. Scores are taken relative to the strongest, so the
-  // exponentials can't overflow on GPUs with 16-bit floats.
-  float sv[${SLOTS}];
-  float best = -1e4;
-  for (int i = 0; i < ${SLOTS}; i++) {
-    sv[i] = -1e4;
-    float wi = u_w[i];
-    if (wi < 0.004) continue;
+  // Round patches: each slot swells one up, lets it melt back, then brings the next one elsewhere.
+  float acc0 = 0.0, acc1 = 0.0;
+  for (int i = 0; i < ${PATCHES}; i++) {
     float fi = float(i);
-    float slot = mod(fi, 5.0) / 4.0;
-    vec2 o = vec2(fi * 3.17, fi * 7.31) + vec2(cos(fi * 2.4), sin(fi * 2.4)) * t * 0.02;
-    float d = fbm(P * 0.85 + o);
-    sv[i] = d * 20.0 + 3.0 * log(wi) + 3.0 * (slot - 0.5) * (r - 0.45);
-    best = max(best, sv[i]);
+    float ph = t / (24.0 + 12.0 * hash1(vec2(fi, 1.3))) + hash1(vec2(fi, 7.1));
+    float k = floor(ph), f = ph - k;
+    vec2 s = vec2(fi * 17.0 + 3.0, k);
+    float a = 6.2832 * hash1(s + 0.11);
+    vec2 b = vec2(cos(a), sin(a)) * 0.75 * sqrt(hash1(s + 0.37));
+    b.y += 0.2 * (f - 0.4); // drifts up a little, like something rising in a pot
+    b *= min(1.0, 0.95 / max(length(b), 0.001));
+    vec3 c = vec3(b, sqrt(max(0.0, 1.0 - dot(b, b))));
+    float swell = smoothstep(0.0, 0.3, f), melt = smoothstep(0.35, 1.0, f);
+    float R = (0.24 + 0.12 * hash1(s + 0.73)) * (0.55 + 0.45 * swell) * (1.0 + 0.6 * melt);
+    vec3 e1 = normalize(vec3(c.z, 0.0, -c.x)), e2 = cross(c, e1), dn = n - c;
+    vec2 d = vec2(dot(dn, e1), dot(dn, e2)) / R; // measured on the sphere: foreshortened near the edge
+    float q2 = dot(d, d);
+    if (q2 > 9.0 || dot(n, c) < 0.0) continue;
+    // A round, soft-edged patch while it's up, a plain soft glow as it melts.
+    float g = exp(-0.8 * pow(max(q2, 1e-6), mix(1.6, 1.0, melt))) * swell * (1.0 - melt);
+    float pick = hash1(s + 0.91);
+    if (pick < u_w[0]) acc0 = max(acc0, g);
+    else if (pick < u_w[0] + u_w[1]) acc1 = max(acc1, g);
+    else x += (gradientAt(b, t) > 0.5 ? -0.28 : 0.28) * g; // the other end of the palette wells up
   }
-  vec3 acc = vec3(0.0);
-  float tot = 0.0;
-  for (int i = 0; i < ${SLOTS}; i++) {
-    if (sv[i] < -1e3) continue;
-    float e = exp(sv[i] - best);
-    acc += u_col[i] * e;
-    tot += e;
-  }
-  vec3 col = acc / max(tot, 1e-6);
+  vec3 col = palette(x);
+  col = mix(col, u_acc[0], 0.55 * acc0);
+  col = mix(col, u_acc[1], 0.55 * acc1);
 
-  // Washed, glassy sphere: soft light from the top left, a milky rim, a small highlight.
-  vec3 n = vec3(uv, z);
+  // Washed, glassy sphere: soft light from the top left, a milky rim, a soft highlight.
   col = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 1.12);
-  col *= 0.93 + 0.1 * dot(n, normalize(vec3(-0.45, 0.55, 0.7)));
+  col *= 0.9 + 0.12 * dot(n, normalize(vec3(-0.45, 0.55, 0.7)));
   col = mix(col, vec3(1.0), 0.03 + 0.14 * pow(1.0 - z, 2.5));
-  float hl = smoothstep(0.34, 0.0, length(uv - vec2(-0.34, 0.42)));
+  float hl = smoothstep(0.36, 0.0, length(uv - vec2(-0.34, 0.42)));
   col = mix(col, vec3(1.0), 0.5 * hl * hl);
   col *= 1.0 - 0.1 * smoothstep(0.55, 1.0, r) * smoothstep(0.1, -0.9, uv.y);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -126,13 +155,13 @@ void main() {
 `;
 
 export interface OrbRenderer {
-  /** Fade to new slot weights (over about 1.5 s). */
-  setWeights(w: number[]): void;
+  /** Fade to new colours (over about 1.5 s). */
+  setState(s: number[]): void;
   destroy(): void;
 }
 
 /** Starts drawing into `canvas`; returns null when WebGL isn't available (the CSS orb stays). */
-export function startOrb(canvas: HTMLCanvasElement, weights: number[], opts: { reducedMotion?: boolean; seed?: number } = {}): OrbRenderer | null {
+export function startOrb(canvas: HTMLCanvasElement, state: number[], opts: { reducedMotion?: boolean; seed?: number } = {}): OrbRenderer | null {
   const gl = canvas.getContext("webgl", { alpha: true, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: true, powerPreference: "low-power" });
   if (!gl || gl.isContextLost()) return null;
   const sh = (type: number, src: string) => {
@@ -152,9 +181,8 @@ export function startOrb(canvas: HTMLCanvasElement, weights: number[], opts: { r
   const loc = gl.getAttribLocation(prog, "a");
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const uRes = gl.getUniformLocation(prog, "u_res"), uT = gl.getUniformLocation(prog, "u_t");
-  const uCol = gl.getUniformLocation(prog, "u_col"), uW = gl.getUniformLocation(prog, "u_w");
-  gl.uniform3fv(uCol, new Float32Array(ORDER.flatMap((p) => ORB_PALETTES[p].flatMap(hex))));
+  const u = (n: string) => gl.getUniformLocation(prog, n);
+  const uRes = u("u_res"), uT = u("u_t"), uPal = u("u_pal"), uAcc = u("u_acc"), uW = u("u_w");
 
   // Software GPUs (no driver) get a lower render resolution; CSS keeps the edge sharp regardless.
   const info = gl.getExtension("WEBGL_debug_renderer_info");
@@ -162,10 +190,10 @@ export function startOrb(canvas: HTMLCanvasElement, weights: number[], opts: { r
   const slow = /swiftshader|llvmpipe|software/i.test(renderer);
   const scale = slow ? 0.5 : Math.min(2, window.devicePixelRatio || 1);
   const fps = slow ? 15 : 30;
-  /** Speed of the stir: one unit of `t` per second; reduced motion stirs at a quarter of the pace. */
-  const speed = opts.reducedMotion ? 0.35 : 1.3;
+  /** Pace of the stir; reduced motion stirs at about a quarter of it. */
+  const speed = opts.reducedMotion ? 0.5 : 2.2;
 
-  let cur = weights.slice(), target = weights.slice();
+  let cur = state.slice(), target = state.slice();
   let t = opts.seed ?? Math.random() * 500;
   let last = performance.now(), lastDraw = 0, raf = 0, visible = true, dead = false;
 
@@ -175,15 +203,17 @@ export function startOrb(canvas: HTMLCanvasElement, weights: number[], opts: { r
     gl.viewport(0, 0, px, px);
     gl.uniform2f(uRes, px, px);
     gl.uniform1f(uT, t);
-    gl.uniform1fv(uW, new Float32Array(cur));
+    gl.uniform3fv(uPal, new Float32Array(cur.slice(0, 15)));
+    gl.uniform3fv(uAcc, new Float32Array(cur.slice(15, 15 + 3 * MAX_ACCENTS)));
+    gl.uniform1fv(uW, new Float32Array(cur.slice(15 + 3 * MAX_ACCENTS)));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const dt = Math.min(0.25, (now - last) / 1000); // capped, so waking from a pause doesn't jump
     last = now;
     t += dt * speed;
-    // Ease the mix toward its target, so a new mood pours in rather than switching.
+    // Ease toward the new colours, so a new mood pours in rather than switching.
     const k = 1 - Math.exp(-dt * 2);
     let moving = false;
     for (let i = 0; i < cur.length; i++) { const d = target[i] - cur[i]; if (Math.abs(d) > 1e-4) { cur[i] += d * k; moving = true; } }
@@ -200,7 +230,7 @@ export function startOrb(canvas: HTMLCanvasElement, weights: number[], opts: { r
   raf = requestAnimationFrame(frame);
 
   return {
-    setWeights(w) { target = w.slice(); },
+    setState(s) { target = s.slice(); },
     destroy() {
       if (dead) return;
       dead = true;

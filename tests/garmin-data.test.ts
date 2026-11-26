@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyTraining, finish, newAccumulator, readActivities, readGarminJSON, readTrainingStatus } from "../src/importers/garmin";
 import { bodySignals, effectiveSleep, moodMix, readinessFor } from "../src/core/readiness";
-import { orbWeights } from "../src/ui/orb";
+import { orbState } from "../src/ui/orb";
 import { evaluateGuardrails, holdOffReason, type RuleContext } from "../src/core/guardrails";
 import { byDate, fillLevels, summarize } from "../src/core/metrics";
 import { trainingSummary } from "../src/core/training";
@@ -207,12 +207,13 @@ describe("the orb's mood mix", () => {
     expect(mix.reduce((s, x) => s + x.w, 0)).toBeCloseTo(1);
     expect(mix.every((x) => x.w >= 0.07)).toBe(true);
   });
-  it("turns a mix into colour weights that sum to 1, calm blue when there's no mood", () => {
-    const w = orbWeights([{ mood: "balanced", w: 0.7 }, { mood: "stressed", w: 0.3 }]);
-    expect(w).toHaveLength(25);
-    expect(w.reduce((s, x) => s + x, 0)).toBeCloseTo(1);
-    expect(w.slice(5, 10).reduce((s, x) => s + x, 0)).toBeCloseTo(0.7); // green palette
-    expect(w.slice(15, 20).reduce((s, x) => s + x, 0)).toBeCloseTo(0.3); // red palette
-    expect(orbWeights(undefined).slice(0, 5).reduce((s, x) => s + x, 0)).toBeCloseTo(1); // blue
+  it("uses the leading mood's gradient and gives close moods their share of the patches, calm blue when there's no mood", () => {
+    const s = orbState([{ mood: "balanced", w: 0.62 }, { mood: "stressed", w: 0.25 }, { mood: "calm", w: 0.13 }]);
+    expect(s).toHaveLength(15 + 6 + 2);
+    expect(s.slice(0, 3).map((x) => Math.round(x * 255))).toEqual([0x30, 0xc8, 0xa3]); // green palette, core first
+    expect(s.slice(15, 18).map((x) => Math.round(x * 255))).toEqual([0xf0, 0x38, 0x1a]); // the red accent
+    expect(s[21]).toBeCloseTo(0.25); // a quarter of the patches
+    expect(s[22]).toBe(0); // calm at 13 % doesn't show
+    expect(orbState(undefined).slice(0, 3).map((x) => Math.round(x * 255))).toEqual([0x28, 0x36, 0xf5]); // blue
   });
 });

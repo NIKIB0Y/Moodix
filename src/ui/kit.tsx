@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { MOOD_META, type MoodShare } from "../core/readiness";
 import type { Mood } from "../core/types";
 import { Icon, type IconName } from "./icons";
-import { orbWeights, startOrb, type OrbRenderer } from "./orb";
+import { orbState, startOrb, type OrbRenderer } from "./orb";
 
 /* ---- Orb: the hero; its colours are the mood, stirred in the mood's proportions ---- */
 export function Orb({ mood, mix, size = 160, label }: { mood?: Mood; mix?: MoodShare[]; size?: number; label?: string }) {
@@ -11,13 +11,13 @@ export function Orb({ mood, mix, size = 160, label }: { mood?: Mood; mix?: MoodS
   const renderer = useRef<OrbRenderer | null>(null);
   const [gl, setGl] = useState(false);
   const key = mix?.map((x) => `${x.mood}:${x.w.toFixed(3)}`).join(",") ?? mood ?? "";
-  const weights = useMemo(() => orbWeights(mix, mood), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const colours = useMemo(() => orbState(mix, mood), [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const r = startOrb(c, weights, { reducedMotion: reduced });
+    const r = startOrb(c, colours, { reducedMotion: reduced });
     if (!r) return;
     renderer.current = r;
     setGl(true);
@@ -25,7 +25,7 @@ export function Orb({ mood, mix, size = 160, label }: { mood?: Mood; mix?: MoodS
     c.addEventListener("orb-fallback", fallback);
     return () => { c.removeEventListener("orb-fallback", fallback); r.destroy(); renderer.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { renderer.current?.setWeights(weights); }, [weights]);
+  useEffect(() => { renderer.current?.setState(colours); }, [colours]);
 
   const described = mix && mix.length > 1
     ? `Mood: ${mix.map((x) => `${MOOD_META[x.mood].label} ${Math.round(x.w * 100)}%`).join(", ")}`
