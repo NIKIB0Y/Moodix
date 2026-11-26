@@ -12,7 +12,7 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "dist": "node tools/bundle-tor.mjs && npm run build && electron-builder --linux AppImage",
-    "icon": "node tools/make-icon.mjs",
+    "icon": "rsvg-convert -w 512 -h 512 build/icon.svg -o build/icon.png && cp build/icon.png public/favicon.png",
     "build:main": "node tools/build-main.mjs",
     "bundle:tor": "node tools/bundle-tor.mjs"
   },

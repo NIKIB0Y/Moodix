@@ -354,29 +354,6 @@ export function SleepStages({ nights, height = 170, label }: { nights: Night[]; 
 }
 
 /* =====================================================================
-   SleepWave — the blurred layered wave from the reference (decorative)
-   ===================================================================== */
-export function SleepWave({ values, height = 46 }: { values: number[]; height?: number }) {
-  if (values.length < 2) return <div className="mx-sleepwave mx-sleepwave--empty" style={{ height }} aria-hidden="true" />;
-  const vs = values;
-  const mx = Math.max(...vs), mn = Math.min(...vs);
-  const pts = vs.map((v, i) => [(i / (vs.length - 1)) * 300, 25 - ((v - (mn + mx) / 2) / Math.max(0.5, mx - mn)) * 16] as const);
-  const smooth = (p: readonly (readonly [number, number])[], dy: number) => p.reduce((d, [x, yy], i) => {
-    if (!i) return `M${x},${yy + dy}`;
-    const [px, py] = p[i - 1];
-    const cx = (px + x) / 2;
-    return `${d} C${cx},${py + dy} ${cx},${yy + dy} ${x},${yy + dy}`;
-  }, "");
-  const top = smooth(pts, -6), bottom = smooth([...pts].reverse(), 8);
-  return (
-    <svg className="mx-sleepwave" viewBox="0 0 300 50" preserveAspectRatio="none" style={{ height }} aria-hidden="true">
-      <path d={`${top} L300,${pts[pts.length - 1][1] + 8} ${bottom.replace(/^M/, "L")} Z`} style={{ fill: "var(--viz-sleep)" }} opacity={0.8} />
-      <path d={`${smooth(pts, -1)} L300,30 L0,30 Z`} style={{ fill: "var(--viz-sleep-rem)" }} opacity={0.55} />
-    </svg>
-  );
-}
-
-/* =====================================================================
    Sparkline
    ===================================================================== */
 export function Sparkline({ values, color, height = 34 }: { values: (number | undefined)[]; color: string; height?: number }) {

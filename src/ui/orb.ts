@@ -3,10 +3,10 @@
  *
  * Like the CSS orb it started as, its colour comes from one gradient through the leading mood's
  * palette, core → ring → rim. Slow, round currents and a gentle back-and-forth stir bend the
- * gradient, so the colours run into each other like paint. Every so often a soft, round patch
- * swells up somewhere, shifted to another part of the palette (a bit of the core welling up near
- * the rim, say), then spreads out and melts back into the gradient while new ones come up
- * elsewhere. Patches sit on the sphere, so near the edge they're foreshortened like spots on a
+ * gradient, so the colours run into each other like paint. Every couple of seconds a soft, round
+ * patch slowly swells up somewhere, shifted to another part of the palette (a bit of the core
+ * welling up near the rim, say), then spreads out and melts back into the gradient, quicker than
+ * it came, while new ones come up elsewhere. Patches sit on the sphere, so near the edge they're foreshortened like spots on a
  * ball. A mood the morning is close to colours about its share of the patches. Colours only ever
  * blend into their neighbours, so the orb keeps the original's few, soft colours, and nothing
  * loops: each patch's place and timing come from its slot and cycle.
@@ -33,7 +33,7 @@ const ACCENT: Record<OrbPalette, number> = { blue: 1, green: 1, orange: 1, red: 
 const ACCENT_MIN = 0.18;
 const MAX_ACCENTS = 2;
 /** Patches that can be up at once. */
-const PATCHES = 4;
+const PATCHES = 6;
 
 const hex = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number];
 
@@ -118,7 +118,7 @@ void main() {
   float acc0 = 0.0, acc1 = 0.0;
   for (int i = 0; i < ${PATCHES}; i++) {
     float fi = float(i);
-    float ph = t / (24.0 + 12.0 * hash1(vec2(fi, 1.3))) + hash1(vec2(fi, 7.1));
+    float ph = t / (28.0 + 10.0 * hash1(vec2(fi, 1.3))) + hash1(vec2(fi, 7.1));
     float k = floor(ph), f = ph - k;
     vec2 s = vec2(fi * 17.0 + 3.0, k);
     float a = 6.2832 * hash1(s + 0.11);
@@ -126,7 +126,8 @@ void main() {
     b.y += 0.2 * (f - 0.4); // drifts up a little, like something rising in a pot
     b *= min(1.0, 0.95 / max(length(b), 0.001));
     vec3 c = vec3(b, sqrt(max(0.0, 1.0 - dot(b, b))));
-    float swell = smoothstep(0.0, 0.3, f), melt = smoothstep(0.35, 1.0, f);
+    // Swells up slowly (over about 7 s), then melts back in quicker (about 5 s).
+    float swell = smoothstep(0.0, 0.55, f), melt = smoothstep(0.6, 1.0, f);
     float R = (0.24 + 0.12 * hash1(s + 0.73)) * (0.55 + 0.45 * swell) * (1.0 + 0.6 * melt);
     vec3 e1 = normalize(vec3(c.z, 0.0, -c.x)), e2 = cross(c, e1), dn = n - c;
     vec2 d = vec2(dot(dn, e1), dot(dn, e2)) / R; // measured on the sphere: foreshortened near the edge

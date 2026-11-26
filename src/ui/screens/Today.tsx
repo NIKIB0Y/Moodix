@@ -11,7 +11,7 @@ import { summarizeRange } from "../../core/history";
 import { activityLabel, minutes } from "../../core/training";
 import { Badge, Empty, Metric, Meter, Orb, StateIcon, Widget } from "../kit";
 import { GlassButton } from "../controls";
-import { ActivityBars, AreaLine, DotMatrix, SleepWave } from "../charts/charts";
+import { ActivityBars, AreaLine, DotMatrix } from "../charts/charts";
 import { Moments } from "./Moments";
 import type { MetricKey } from "../../core/types";
 
@@ -145,7 +145,11 @@ export function TodayScreen() {
 
       {/* Sleep */}
       <Widget title="Sleep" badge={trendBadge(a.trends.sleepHours)} onClick={() => go("#/trends/sleepHours")} label="Sleep, open Trends">
-        <SleepWave values={Array.from({ length: 7 }, (_, i) => a.hmap.get(addDays(a.asOf, i - 6))?.sleepHours).filter((v): v is number => v !== undefined)} />
+        <AreaLine label="Hours slept over the last 7 nights" seriesLabel="Sleep" height={46} color="var(--viz-sleep)"
+          data={Array.from({ length: 7 }, (_, i) => addDays(a.asOf, i - 6)).flatMap((d) => {
+            const v = a.hmap.get(d)?.sleepHours;
+            return v === undefined ? [] : [{ key: d, title: `Night to ${longDate(d)}`, v, display: `${v.toFixed(1)} h` }];
+          })} />
         <div className="halo-metrics">
           <Metric value={h?.sleepHours !== undefined ? h.sleepHours.toFixed(1) : "–"} unit="Hours" size={18} />
           <Metric value={h?.sleepScore ?? "–"} unit="Score" size={18} />

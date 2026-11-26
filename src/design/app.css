@@ -65,8 +65,14 @@ h1, h2, h3, p { margin: 0; }
   background: var(--halo-canvas); color: var(--halo-label);
 }
 
-/* mood light behind the sidebar glass (the orb's palette, very soft) */
-.mx-ambient { position: absolute; left: 0; top: 0; bottom: 0; width: 360px; pointer-events: none; overflow: hidden; z-index: 0; }
+/*
+ * Mood light behind the sidebar glass (the orb's palette, very soft). It fades out before the
+ * main area starts: the toolbar's scroll-edge fill would otherwise cut it off in a hard line.
+ */
+.mx-ambient {
+  position: absolute; left: 0; top: 0; bottom: 0; width: var(--mx-sidebar-w); pointer-events: none; overflow: hidden; z-index: 0;
+  -webkit-mask: linear-gradient(to right, #000 calc(100% - 96px), transparent); mask: linear-gradient(to right, #000 calc(100% - 96px), transparent);
+}
 .mx-ambient i { position: absolute; border-radius: 50%; filter: blur(70px); transition: background-color 1.2s var(--halo-ease); animation: mx-drift 22s ease-in-out infinite; }
 .mx-ambient i:nth-child(1) { width: 300px; height: 300px; left: -90px; top: -70px; background: var(--orb-3); opacity: 0.34; }
 .mx-ambient i:nth-child(2) { width: 220px; height: 260px; left: 30px; top: 40%; background: var(--orb-5); opacity: 0.2; animation-delay: -7s; }
@@ -237,8 +243,6 @@ body:has(.mx-sheet-layer.is-open) :is(.mx-toolbar__title, .mx-sidebar__brand, .m
 .mx-activity__track i.a2 { background: var(--viz-a2); }
 .mx-activity__track i.a3 { background: var(--viz-a3); }
 
-.mx-sleepwave { width: 100%; filter: blur(5px); display: block; }
-.mx-sleepwave--empty { filter: none; }
 .mx-callout--notice { margin-bottom: 14px; }
 
 .mx-scale-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--halo-label-2); }
