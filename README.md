@@ -1,30 +1,116 @@
-# Moodix
+<p align="center">
+  <img src="docs/images/icon.png" width="96" height="96" alt="Moodix icon: a glowing mood orb">
+</p>
 
-**Know your state before you trade.** Moodix is a Linux desktop app that syncs your Garmin health data and your crypto accounts on its own, learns your personal baselines, turns each morning into one readiness "mood", and shows how your sleep, HRV and stress line up with your trading P&L.
+<h1 align="center">Moodix</h1>
 
-Everything is encrypted with your password, everything stays on your computer, and with Tor on, nothing leaves the app except through Tor.
+<p align="center">
+  <b>Know your state before you trade.</b><br>
+  Your Garmin health data and your crypto accounts, side by side.<br>
+  Encrypted on your computer. Synced over Tor. No account, no cloud, no telemetry.
+</p>
 
-Design follows the Halo framework in `~/Claude/apple-design` (Liquid Glass, white canvas, filled cards, the orb as the only colorful UI element).
+<p align="center">
+  <a href="https://github.com/NIKIB0Y/Moodix/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/download-Linux%20AppImage-1f6feb?style=for-the-badge&logo=linux&logoColor=white"></a>
+</p>
 
-## Run it
+<p align="center">
+  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-30c8a3">
+  <img alt="Tor built in" src="https://img.shields.io/badge/Tor-built%20in-7d4698?logo=torproject&logoColor=white">
+  <img alt="Vault: AES-256-GCM + scrypt" src="https://img.shields.io/badge/vault-AES--256--GCM%20%2B%20scrypt-2a67e5">
+  <img alt="Leak-tested" src="https://img.shields.io/badge/network-leak--tested-1a7f37">
+  <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-555">
+  <img alt="Electron 45" src="https://img.shields.io/badge/Electron-45-47848f?logo=electron&logoColor=white">
+</p>
 
-```bash
-npm install
+<p align="center">
+  <a href="#why-moodix">Why</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#privacy-and-security">Privacy</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="#roadmap">Roadmap</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/today-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/today-light.png">
+    <img alt="The Today screen: the mood orb with the Moodix index, edge today, rules, portfolio, activity, sleep, body signals and 18 weeks of mornings" src="docs/images/today-dark.png" width="900">
+  </picture>
+</p>
+
+## Why Moodix
+
+Plenty of bad trades start before the chart opens: a short night, a body fighting something off, a stressed week. Your watch already knows. Moodix reads it every morning, turns it into one readiness **mood**, and shows you, from your own positions, how your body's state lines up with your P&L.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>Your body</b><br>HRV, resting heart rate, sleep, stress, Body Battery, SpO2, skin temperature, training load. Synced from Garmin on its own and measured against your personal 28-day baseline.</td>
+    <td width="33%" valign="top"><b>Your trades</b><br>Hyperliquid, dYdX, Ethereum and 18 more EVM chains, Bitcoin (xpub too) and Solana, tracked from public addresses. No keys, nothing that can move funds.</td>
+    <td width="33%" valign="top"><b>Your privacy</b><br>One encrypted file on your computer. Built-in Tor with a separate circuit for every address. A leak test proves nothing slips past it.</td>
+  </tr>
+</table>
+
+## Features
+
+### Your morning in one look
+
+<img align="right" src="docs/images/orb.webp" width="200" alt="The mood orb, slowly stirring">
+
+The orb is your state at a glance: calm blue, balanced green, energised orange, stressed red, low purple, mixed in the proportions of the morning. Behind it is the **Moodix index**: Recovery (HRV, resting heart rate, overnight strain signals), Sleep (duration against Garmin's own sleep need, naps count), Stress and Energy, each against *your* normal, not a population average.
+
+Check in with two sliders when your head disagrees with your watch, and the index moves by up to 6 points.
+
+<br clear="right">
+
+### Every signal your watch records
+
+Sixteen metrics with your usual range, 7-day averages and the days that stood out: sleep, HRV, resting HR, stress, Body Battery, SpO2, skin temperature, respiration, naps, steps, intensity minutes, training load and time, VO2 max and endurance score.
+
+<img src="docs/images/trends-dark.png" alt="Trends: sixteen health metrics with sparklines, and a heart rate variability chart with the usual range" width="900">
+
+### All your accounts, one honest P&L
+
+Value, P&L for any range, and where it came from: realised on closes, funding, fees, and open positions & price moves. Start value + deposits − withdrawals + P&L = value now, every time. Fills are rebuilt into positions, from the fill that opened one to the one that closed it.
+
+<img src="docs/images/portfolio-dark.png" alt="Portfolio: total value, P&L breakdown, P&L over time and open positions" width="900">
+
+### Your body, your decisions
+
+**Edge** matches every closed position with the morning you opened it. Which moods made you money, how readiness relates to results, and what the 15 positions opened on the most similar mornings did. Patterns in your own history, with honest error bars, not predictions.
+
+<img src="docs/images/edge-dark.png" alt="Edge: expected result per position today, readiness against results, results by mood and by readiness third" width="900">
+
+### When to take on new risk
+
+**Rules** you set for opening or adding: a minimum index, enough sleep, no strain signals, a drawdown limit, exposure and size caps, a pause after a big loss. Each one is replayed against your own positions, so you can see what it would have saved you.
+
+<img src="docs/images/rules-light.png" alt="Rules: today's checks, a replay on your own history and the rule settings" width="900">
+
+### Private by design
+
+Your data lives in one encrypted vault. Moodix runs its own Tor, gives every address its own circuit, and if Tor isn't connected nothing goes out at all. Garmin blocks Tor, so Garmin alone can connect directly, by your choice.
+
+<img src="docs/images/security-dark.png" alt="Security: built-in Tor connected, Garmin without Tor, auto-lock, password, backup, restore and erase" width="900">
+
+### How your data flows
+
+```mermaid
+flowchart LR
+  subgraph pc["Your computer"]
+    ui["Moodix window<br/>(never online)"] <--> core["Moodix backend"]
+    core <--> vault[("Encrypted vault<br/>AES-256-GCM")]
+    core --> tor["Built-in Tor"]
+  end
+  core -- "direct, your choice<br/>(Garmin blocks Tor)" --> garmin["Garmin Connect"]
+  tor -- "one circuit per address" --> dex["Hyperliquid · dYdX"]
+  tor --> chains["Blockscout · public RPCs<br/>mempool.space .onion"]
+  tor --> prices["Prices"]
 ```
 
-```bash
-npm run app        # dev: Vite + Electron with hot reload
-```
-
-```bash
-npm run dist       # bundles Tor and builds release/Moodix-<version>.AppImage
-```
-
-```bash
-tools/install-desktop.sh   # copies the AppImage to ~/.local/bin and adds a launcher entry
-```
-
-## What it does
+<details>
+<summary><b>Everything Moodix tracks and how</b> (Garmin, accounts, P&amp;L, Edge, Rules)</summary>
 
 **Garmin, synced automatically.** *How it works and the caveat:* Garmin has no public API for individuals (its developer program is for approved businesses). Moodix signs in the way the Garmin Connect mobile app does and reads your own data from the same private endpoints. That is how widely used tools (`garth`/`garminconnect`, the Home Assistant integration) work, but it isn't a sanctioned channel and Garmin's terms may not allow it; the realistic risks are rate limits, extra verification or a temporary sign-in block. Requests are spaced 0.7–1.3 s apart and normal syncs only refresh the last 3 days. The fully sanctioned alternative is Garmin's *Export your data* ZIP, which Moodix also imports.
 
@@ -54,7 +140,60 @@ Prices for BTC, ETH, SOL and BNB come from Hyperliquid's public daily candles. W
 
 **Readiness, trends, rules:** personal 28-day baselines, the Moodix index and mood, position results by opening-morning mood, correlations with p-values, the sleep threshold, "opening a position today" from the 15 positions opened on the most similar mornings, and sizing up after a losing position. **Rules** are about when to take on new risk, never about managing what you hold: hold off on opening or adding when the index is low, the night was short (a nap counts) or two strain signals show at once, a drawdown limit from your 90-day P&L high, exposure and position-size caps, and a pause after a big loss, with a replay against your own positions. These are patterns in your own data, not market predictions or investment advice.
 
-## Security
+</details>
+
+## Install
+
+**Linux (x86_64).** Download `Moodix-0.2.0.AppImage` from the [latest release](https://github.com/NIKIB0Y/Moodix/releases/latest), then:
+
+```bash
+chmod +x Moodix-0.2.0.AppImage
+```
+
+```bash
+./Moodix-0.2.0.AppImage
+```
+
+Optional: check the download against `SHA256SUMS` from the same release.
+
+```bash
+sha256sum -c SHA256SUMS
+```
+
+AppImages need FUSE 2; on recent Ubuntu, install `libfuse2` once. To put Moodix in your app launcher, use AppImageLauncher or Gear Lever, or `tools/install-desktop.sh` from a clone of this repo.
+
+On first start you choose a password (there's no reset, by design), then connect Garmin and add accounts, or look around with demo data first.
+
+### Build from source
+
+```bash
+npm install
+```
+
+```bash
+npm run app        # dev: Vite + Electron with hot reload
+```
+
+```bash
+npm run dist       # bundles Tor and builds release/Moodix-<version>.AppImage
+```
+
+```bash
+tools/install-desktop.sh   # copies the AppImage to ~/.local/bin and adds a launcher entry
+```
+
+## Privacy and security
+
+- **No account, no cloud, no telemetry.** Moodix has no server. Everything stays in one file on your computer.
+- **Encrypted vault.** AES-256-GCM, with the key derived from your password by scrypt (128 MiB per guess). Locks after inactivity and with the screen.
+- **Built-in Tor.** Its own private Tor, separate from any system Tor or Tor Browser. Every address gets its own circuit, and accounts sync in random order with random pauses, so providers can't link your addresses.
+- **Fail-closed.** If Tor isn't connected, nothing goes out. There is no silent fallback to a direct connection.
+- **An offline window.** The UI can't reach the network at all: all networking happens in one audited client.
+- **Leak-tested.** `tools/leak-test.sh` runs the real app in a sealed network namespace and fails on any packet that bypasses the proxy.
+- **Read-only by design.** Moodix never asks for private keys or seed phrases and can't place trades or move funds.
+
+<details>
+<summary><b>The details</b>: vault, Tor, Garmin without Tor, unlinkable addresses, the leak test</summary>
 
 **Encrypted vault.** All data (health, accounts, Garmin tokens, settings) is one file, `~/.config/Moodix/vault.mdxvault`:
 - key = scrypt(password, 16-byte salt, N=2¹⁷, r=8, p=1) — 128 MiB and about half a second per guess
@@ -82,7 +221,55 @@ How "nothing leaves outside Tor" is enforced:
 
 **Leak test.** `tools/leak-test.sh` runs the real app inside a private network namespace where every IPv4/IPv6 address is routed to loopback and a sniffer records every packet; DNS is pointed at a fake server and systemd-resolved is hidden so even lookups show up. A logging SOCKS server stands in for Tor. The scenario adds every account type, signs in to Garmin, runs a sync, tests Tor and tries to reach the internet from the UI. Three runs: Tor (every packet must go to the SOCKS port, and real requests must reach it), split (the only extra packets allowed are DNS lookups of Garmin's hostnames), and Tor off as a control that must show leaks.
 
-## Project layout
+</details>
+
+## FAQ
+
+<details>
+<summary><b>Can Moodix trade or move my funds?</b></summary>
+
+No. It only ever sees public addresses. It never asks for private keys or seed phrases and has no way to sign anything.
+</details>
+
+<details>
+<summary><b>Where is my data, and who can see it?</b></summary>
+
+In one encrypted file, `~/.config/Moodix/vault.mdxvault`. Nobody else: Moodix has no server, no account and no analytics. Export an encrypted backup from Security whenever you like; it opens only with your password.
+</details>
+
+<details>
+<summary><b>What if I forget my password?</b></summary>
+
+Then nobody can open the vault, including us. That's the point of the encryption. Keep an encrypted backup and your password somewhere safe.
+</details>
+
+<details>
+<summary><b>Why does Garmin connect without Tor?</b></summary>
+
+Garmin's servers refuse every Tor connection (Cloudflare treats Tor as its own country, and Garmin blocks it). Moodix doesn't try to get around that. By default only Garmin's own three hostnames may connect directly; wallets, DEX accounts and prices still go only through Tor. You can turn Garmin's exception off in Security and import Garmin's data export instead.
+</details>
+
+<details>
+<summary><b>Is the Garmin sync official?</b></summary>
+
+No. Garmin has no public API for individuals, so Moodix signs in the way the Garmin Connect app does, like the widely used open-source `garth` library. Requests are slow and spaced out, but Garmin could rate-limit or change it at any time. Garmin's own "Export your data" ZIP always works as a fallback.
+</details>
+
+<details>
+<summary><b>Is this investment advice?</b></summary>
+
+No. Moodix shows patterns in your own data: how your body's state lined up with your own past positions. It doesn't predict markets or tell you what to buy.
+</details>
+
+## Roadmap
+
+- [x] Linux desktop app (AppImage) with built-in Tor
+- [x] Garmin: sleep, HRV, naps, SpO2, skin temperature, VO2 max, training
+- [x] Hyperliquid, dYdX, EVM, Bitcoin (xpub) and Solana
+- [ ] Android app (in progress: same backend, same privacy guarantees)
+- [ ] Windows
+
+## For developers
 
 ```
 electron/          preload (fixed list of IPC calls), dev launcher, bundled main.cjs
@@ -96,10 +283,8 @@ tools/             build-main, bundle-tor, leak-test, install-desktop
 tests/             Vitest: vault, password, SOCKS, Tor-mode HTTP, netguard, OAuth1, Garmin flow (mock server), trackers, P&L
 ```
 
-## Tests
-
 ```bash
-npm test              # 73 unit/integration tests
+npm test              # unit and integration tests
 ```
 
 ```bash
@@ -110,13 +295,17 @@ npm run typecheck
 tools/leak-test.sh    # network leak test in a namespace (Linux, needs user namespaces)
 ```
 
-## Keyboard
+**Keyboard:** Ctrl+1…5 screens · Ctrl+K check in · Ctrl+L lock · Ctrl+R sync · Ctrl+, security · ←/→ read a focused chart
 
-Ctrl+1…5 screens · Ctrl+K check in · Ctrl+L lock · Ctrl+R sync · Ctrl+, security · ←/→ read a focused chart
+**Design:** the Halo framework (Liquid Glass, filled cards, the orb as the only colourful element). **Built with** Electron, React, Vite, undici and the audited `@scure` libraries; **Tor** by the Tor Project.
 
-## Known limits
+### Known limits
 
 - Garmin has no public API for individuals. The sign-in follows the Connect app (as the open-source `garth` library does) and is tested against a local mock of that flow, not against a live account in this repo. Garmin can change it at any time.
 - Hyperliquid's API serves only the last 10,000 fills (older positions show as partial) and its older account history comes in ~2-week steps. Spot tokens without a USDC market aren't valued. dYdX tracks subaccount 0 and has no position history, so it doesn't feed Edge or Rules.
 - Bitcoin multisig keys (Ypub/Zpub) aren't supported. Solana's public RPC rate-limits shared Tor exits; Moodix paces and retries on fresh circuits, and long histories fill in over a few syncs.
 - The bundled Tor is the system build plus its libraries (glibc excluded); Windows will need the Tor Expert Bundle in `vendor/tor/win32-x64/`.
+
+---
+
+<p align="center"><sub>Moodix shows patterns in your own data. It isn't investment advice, and it never trades for you.</sub></p>
