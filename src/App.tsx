@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { ActionsCtx, go, type Actions } from "./ui/actions";
 import { useStore } from "./store/store";
 import { useAnalytics } from "./store/analytics";
-import { bridge, errText } from "./store/bridge";
+import { bridge, errText, withKeys } from "./store/bridge";
 import { useGlass } from "./design/glass";
 import { Icon, type IconName } from "./ui/icons";
 import { GlassButton, GlassGroup, Toast } from "./ui/controls";
@@ -205,11 +205,11 @@ function Main({ setSheet, converge, setConverge }: { setSheet(s: SheetName): voi
           {store.isDemo && <button className="mx-demo-chip" onClick={() => go("#/connections")} title="You're looking at generated demo data">Demo data</button>}
           <NetChip />
           <GlassGroup items={[
-            { icon: "sparkles", label: "Check in (Ctrl+K)", onClick: () => setSheet("checkin") },
-            { icon: "replay", label: store.sync.running ? `Syncing: ${store.sync.step ?? ""}` : "Sync now (Ctrl+R)", onClick: () => bridge.syncNow(), active: store.sync.running },
-            { icon: "lock", label: "Lock (Ctrl+L)", onClick: () => store.lock() },
+            { icon: "sparkles", label: withKeys("Check in", "Ctrl+K"), onClick: () => setSheet("checkin") },
+            { icon: "replay", label: store.sync.running ? `Syncing: ${store.sync.step ?? ""}` : withKeys("Sync now", "Ctrl+R"), onClick: () => bridge.syncNow(), active: store.sync.running },
+            { icon: "lock", label: withKeys("Lock", "Ctrl+L"), onClick: () => store.lock() },
           ]} />
-          <GlassButton icon="gear" label="Security (Ctrl+,)" onClick={() => go("#/security")} />
+          <GlassButton icon="gear" label={withKeys("Security", "Ctrl+,")} onClick={() => go("#/security")} />
           <WindowCaps />
         </header>
         <div className="mx-scroll" ref={scrollRef}>
@@ -223,6 +223,8 @@ function Main({ setSheet, converge, setConverge }: { setSheet(s: SheetName): voi
             {route.name === "security" && <SecurityScreen onChangePassword={() => setSheet("password")} onErase={() => setSheet("erase")} onRestore={() => setSheet("restore")} />}
           </div>
         </div>
+        <div className="lg-edge lg-edge--bottom mx-edge-bottom" aria-hidden="true" />
+        <TabBar route={route} />
         {store.sync.running && <div className="mx-syncbar" role="status"><span className="mx-spinner" />{store.sync.step ?? "Syncing"}</div>}
         {converge && <Converge key={converge} text={converge} onDone={() => setConverge(null)} />}
       </main>
@@ -269,6 +271,44 @@ function Sidebar({ route }: { route: Route }) {
         {r && <span className="mx-sidebar__score">{Math.round(r.score)}</span>}
       </a>
     </aside>
+  );
+}
+
+/* ---------- tab bar: phones (the sidebar's job there) ---------- */
+function TabBar({ route }: { route: Route }) {
+  const bar = useGlass<HTMLDivElement>();
+  const more = useGlass<HTMLButtonElement>({ press: true });
+  const menu = useGlass<HTMLDivElement>();
+  const [open, setOpen] = useState(false);
+  const i = NAV.findIndex((n) => n.name === route.name);
+  useEffect(() => { setOpen(false); }, [route.name]);
+  useEffect(() => {
+    if (!open) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); }; // also Android's Back
+    addEventListener("keydown", k);
+    return () => removeEventListener("keydown", k);
+  }, [open]);
+  return (
+    <>
+      {open && <div className="mx-tabscrim" onClick={() => setOpen(false)} />}
+      <div ref={menu} className="lg mx-tabmenu" hidden={!open} id="mx-tabmenu">
+        <a href="#/connections" aria-current={route.name === "connections" ? "page" : undefined}><Icon name="link" />Connections</a>
+        <a href="#/security" aria-current={route.name === "security" ? "page" : undefined}><Icon name="lock" />Security</a>
+      </div>
+      <nav className="lg-tabs mx-tabs" aria-label="Navigation">
+        <div ref={bar} className={`lg lg-tabbar ${i < 0 ? "is-none" : ""}`} role="tablist" style={{ "--i": Math.max(0, i) } as CSSProperties}>
+          <span className="lg-tabbar__indicator" aria-hidden="true" />
+          {NAV.map((n) => (
+            <button key={n.name} role="tab" aria-selected={route.name === n.name} onClick={() => go(n.hash)}>
+              <Icon name={n.icon} /><span>{n.label}</span>
+            </button>
+          ))}
+        </div>
+        <button ref={more} className="lg lg-tabs__search" aria-label="Settings" aria-expanded={open} aria-controls="mx-tabmenu" onClick={() => setOpen((o) => !o)}>
+          <Icon name="gear" />
+        </button>
+      </nav>
+    </>
   );
 }
 

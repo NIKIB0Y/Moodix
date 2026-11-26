@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <defs>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0.55" stop-color="#1FFF61" stop-opacity="0.22"/><stop offset="1" stop-color="#1FFF61" stop-opacity="0"/></radialGradient>
+    <radialGradient id="orb" cx="0.44" cy="0.42" r="0.62"><stop offset="0" stop-color="#2836F5"/><stop offset="0.3" stop-color="#2A67E5"/><stop offset="0.56" stop-color="#30C8A3"/><stop offset="0.8" stop-color="#1FFF61"/><stop offset="1" stop-color="#E8F542"/></radialGradient>
+    <radialGradient id="patch" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#30C8A3" stop-opacity="0.85"/><stop offset="1" stop-color="#30C8A3" stop-opacity="0"/></radialGradient>
+    <radialGradient id="edge" cx="0.5" cy="0.5" r="0.5"><stop offset="0.72" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.22"/></radialGradient>
+    <radialGradient id="shade" cx="0.5" cy="0.15" r="0.95"><stop offset="0.75" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.22"/></radialGradient>
+    <radialGradient id="hl" cx="0.35" cy="0.3" r="0.26"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.7"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+  </defs>
+  <circle cx="54" cy="54" r="37" fill="url(#glow)"/>
+  <g transform="translate(54 54) scale(28)">
+    <circle r="1" fill="url(#orb)"/><ellipse cx="0.38" cy="0.3" rx="0.42" ry="0.36" fill="url(#patch)"/>
+    <circle r="1" fill="url(#edge)"/><circle r="1" fill="url(#shade)"/><circle r="1" fill="url(#hl)"/>
+  </g>
+</svg>

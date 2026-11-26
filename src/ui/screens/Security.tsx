@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../../store/store";
-import { bridge, errText } from "../../store/bridge";
+import { bridge, errText, DEVICE } from "../../store/bridge";
 import { useActions } from "../actions";
 import { Badge, Widget } from "../kit";
 import { GlassButton, Segmented, Switch } from "../controls";
@@ -28,7 +28,7 @@ export function SecurityScreen({ onChangePassword, onErase, onRestore }: { onCha
           <p className="mx-lead">With Tor on, every connection Moodix makes goes through Tor. If Tor isn't connected, nothing goes out at all: there is no fallback to a direct connection.</p>
           <Segmented<TorMode> label="Tor mode" value={n.tor} onChange={(tor) => setNet({ tor })}
             options={[{ value: "off", label: "Off" }, { value: "builtin", label: "Built-in Tor" }, { value: "external", label: "Existing Tor" }]} className="mx-seg--wide" />
-          {n.tor === "builtin" && <p className="mx-foot">Moodix runs its own private Tor, separate from any Tor service or Tor Browser on this computer, on a random local port.</p>}
+          {n.tor === "builtin" && <p className="mx-foot">Moodix runs its own private Tor, separate from any Tor service or Tor Browser on this {DEVICE}, on a random local port.</p>}
           {n.tor === "external" && (
             <form className="mx-inline-form" onSubmit={(e) => { e.preventDefault(); setNet({ externalSocks: ext.trim() }); }}>
               <input className="halo-field mx-mono" value={ext} onChange={(e) => setExt(e.target.value)} aria-label="Tor SOCKS address" placeholder="127.0.0.1:9050" />
@@ -69,12 +69,12 @@ export function SecurityScreen({ onChangePassword, onErase, onRestore }: { onCha
         <Widget title="Lock">
           <ul className="halo-rows mx-settings">
             <li>
-              <span className="grow"><b>Lock after inactivity</b><small>The key is wiped from memory and the window reloads.</small></span>
+              <span className="grow"><b>Lock after inactivity</b><small>{`The key is wiped from memory and the ${bridge.android ? "screen" : "window"} reloads.`}</small></span>
               <Segmented label="Auto-lock" value={String(s.settings.security.autoLockMinutes)} onChange={(v) => s.updateSettings({ security: { ...s.settings.security, autoLockMinutes: Number(v) } })}
                 options={[{ value: "5", label: "5 min" }, { value: "15", label: "15 min" }, { value: "60", label: "1 h" }, { value: "0", label: "Never" }]} className="mx-seg--sm" />
             </li>
             <li>
-              <span className="grow"><b>Lock with the screen</b><small>Also when the computer goes to sleep.</small></span>
+              <span className="grow"><b>Lock with the screen</b><small>{bridge.android ? "When the phone's screen turns off." : "Also when the computer goes to sleep."}</small></span>
               <Switch label="Lock with the screen" checked={s.settings.security.lockOnSleep} onChange={(v) => s.updateSettings({ security: { ...s.settings.security, lockOnSleep: v } })} />
             </li>
             <li>
@@ -82,7 +82,7 @@ export function SecurityScreen({ onChangePassword, onErase, onRestore }: { onCha
               <GlassButton small onClick={onChangePassword}>Change</GlassButton>
             </li>
             <li>
-              <span className="grow"><b>Lock now</b><small>Ctrl+L</small></span>
+              <span className="grow"><b>Lock now</b>{bridge.desktop && <small>Ctrl+L</small>}</span>
               <GlassButton small icon="shield" onClick={() => s.lock()}>Lock</GlassButton>
             </li>
           </ul>
@@ -99,7 +99,7 @@ export function SecurityScreen({ onChangePassword, onErase, onRestore }: { onCha
             <Row icon="upload" tint="#5e5ce6" title="Restore" sub="Replaces everything here with a backup.">
               <GlassButton small onClick={onRestore}>Restore</GlassButton>
             </Row>
-            <Row icon="trash" tint="#ff453a" title="Erase everything" sub="Deletes the vault from this computer.">
+            <Row icon="trash" tint="#ff453a" title="Erase everything" sub={`Deletes the vault from this ${DEVICE}.`}>
               <GlassButton small onClick={onErase}>Erase</GlassButton>
             </Row>
           </ul>
@@ -128,11 +128,13 @@ export function SecurityScreen({ onChangePassword, onErase, onRestore }: { onCha
         </Widget>
       </div>
 
-      <Widget title="Keyboard">
-        <ul className="mx-keys">
-          {[["Ctrl 1–5", "Switch screens"], ["Ctrl K", "Check in"], ["Ctrl L", "Lock"], ["Ctrl R", "Sync now"], ["Ctrl ,", "Security"], ["← →", "Read a focused chart"]].map(([k, v]) => <li key={k}><kbd>{k}</kbd>{v}</li>)}
-        </ul>
-      </Widget>
+      {bridge.desktop && (
+        <Widget title="Keyboard">
+          <ul className="mx-keys">
+            {[["Ctrl 1–5", "Switch screens"], ["Ctrl K", "Check in"], ["Ctrl L", "Lock"], ["Ctrl R", "Sync now"], ["Ctrl ,", "Security"], ["← →", "Read a focused chart"]].map(([k, v]) => <li key={k}><kbd>{k}</kbd>{v}</li>)}
+          </ul>
+        </Widget>
+      )}
     </div>
   );
 }

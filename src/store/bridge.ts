@@ -1,10 +1,12 @@
 /*
- * Typed access to the main process (window.moodix, from electron/preload.cjs).
+ * Typed access to the backend (window.moodix: from electron/preload.cjs on the desktop, from
+ * android-bridge.ts in the Android app).
  * In a plain browser during development there is no main process, so a small
  * in-memory stand-in is used instead; it is compiled out of production builds.
  */
 import type { Snapshot } from "../core/vaultdata";
 import type { Account, CheckIn, HealthDay, NetworkSettings, Settings } from "../core/types";
+import { installAndroidBridge } from "./android-bridge";
 
 type Events = "snapshot" | "net" | "sync" | "garmin-mfa" | "violation" | "error" | "window-state";
 interface Raw {
@@ -20,7 +22,10 @@ export interface AddAccountInput { kind: Account["kind"]; label?: string; addres
 function make(raw: Raw) {
   const c = <T>(ch: string, ...a: unknown[]) => raw.call(ch, ...a) as Promise<T>;
   return {
-    desktop: raw.platform !== "browser",
+    /** The desktop app (window controls, keyboard shortcuts). */
+    desktop: raw.platform !== "browser" && raw.platform !== "android",
+    /** The Android app. */
+    android: raw.platform === "android",
     on: raw.on,
     status: () => c<{ exists: boolean; unlocked: boolean }>("vault:status"),
     create: (pw: string, net?: Partial<NetworkSettings>) => c<Snapshot>("vault:create", pw, net),
@@ -59,12 +64,18 @@ function make(raw: Raw) {
 
 export type Bridge = ReturnType<typeof make>;
 
+installAndroidBridge();
 let bridge: Bridge;
 if (window.moodix) bridge = make(window.moodix);
 else if (import.meta.env.DEV) bridge = make((await import("./devbridge")).devBridge());
 else throw new Error("Moodix must run inside its desktop app.");
 
 export { bridge };
+
+/** What Moodix runs on, for wording ("stays on this phone"). */
+export const DEVICE = bridge.android ? "phone" : "computer";
+/** A label with its keyboard shortcut, where there is a keyboard. */
+export const withKeys = (label: string, keys: string) => (bridge.desktop ? `${label} (${keys})` : label);
 
 /** Electron prefixes IPC errors; show only the message. */
 export const errText = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");

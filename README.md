@@ -164,6 +164,24 @@ AppImages need FUSE 2; on recent Ubuntu, install `libfuse2` once. To put Moodix 
 
 On first start you choose a password (there's no reset, by design), then connect Garmin and add accounts, or look around with demo data first.
 
+### Android
+
+The Android app is the same app: the same UI, and the same backend code (vault, network guard, Tor, Garmin, sync) on the same Node version as the desktop app, inside a small Java shell. Until there's a release, build it with the Android SDK and NDK r28+:
+
+```bash
+tools/android/build-node.sh      # Node 24 for Android from the signed nodejs.org source (arm64 + x86_64, ~1 h once)
+```
+
+```bash
+tools/android/fetch-tor.sh       # Tor's own Android build, checked against the Tor Browser signing key
+```
+
+```bash
+tools/android/build-apk.sh release   # → android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
+```
+
+Release builds are signed with `MOODIX_KEYSTORE` when it's set, otherwise with the debug key. Keep using the same key for updates: Android only replaces an app signed with the same key, and uninstalling takes the vault with it (export a backup first).
+
 ### Build from source
 
 ```bash
@@ -191,6 +209,8 @@ tools/install-desktop.sh   # copies the AppImage to ~/.local/bin and adds a laun
 - **An offline window.** The UI can't reach the network at all: all networking happens in one audited client.
 - **Leak-tested.** `tools/leak-test.sh` runs the real app in a sealed network namespace and fails on any packet that bypasses the proxy.
 - **Read-only by design.** Moodix never asks for private keys or seed phrases and can't place trades or move funds.
+
+**On Android** the backend runs in the app's own Node as a child process and talks to the app over stdin/stdout, not a local port, so no other app on the phone can reach it; Tor is its child. The UI is a WebView that only ever loads the app's own files: every other request is refused before it's made, its proxy is a dead local port, Safe Browsing and metrics are off, cookies and web storage are off, and keyboards are told not to learn what's typed. The vault is in the app's private storage and excluded from Android backups and device transfer. The app asks for one permission (internet), hides its content in the recent-apps preview, and locks when the screen turns off. `tools/android/leak-test.mjs` runs the desktop leak scenario on a rooted emulator, with the phone's firewall redirecting everything the app sends off the device (and every DNS lookup on the phone) to a recorder; `tools/android/e2e.mjs` checks the rest with the real built-in Tor.
 
 <details>
 <summary><b>The details</b>: vault, Tor, Garmin without Tor, unlinkable addresses, the leak test</summary>
@@ -266,20 +286,22 @@ No. Moodix shows patterns in your own data: how your body's state lined up with 
 - [x] Linux desktop app (AppImage) with built-in Tor
 - [x] Garmin: sleep, HRV, naps, SpO2, skin temperature, VO2 max, training
 - [x] Hyperliquid, dYdX, EVM, Bitcoin (xpub) and Solana
-- [ ] Android app (in progress: same backend, same privacy guarantees)
+- [ ] Android app: built and tested, release coming (same backend, same privacy guarantees)
 - [ ] Windows
 
 ## For developers
 
 ```
 electron/          preload (fixed list of IPC calls), dev launcher, bundled main.cjs
-src/main/          main process: vault, netguard, http, socks, tor, garmin, oauth1, sync, accounts/*
+android/           the Android shell (Java): WebView lock-down, message bridge, backend process, file pickers
+src/main/          backend.ts (vault, network, every call) with two hosts: index.ts (Electron) and android.ts (stdin/stdout);
+                   netguard, http, socks, tor, garmin, oauth1, sync, accounts/*
 src/core/          shared analytics: stats, baselines, readiness, trading, edge, portfolio, guardrails, insights, demo
 src/importers/     Garmin export reader (also parses the live API responses), health CSV
 src/store/         bridge to the main process (+ an in-memory dev stand-in for the browser), store, analytics
 src/design/        halo.css + liquid-glass.css (vendored), glass.ts (Liquid Glass runtime for React), app.css
 src/ui/            components, charts (hand-built SVG), screens
-tools/             build-main, bundle-tor, leak-test, install-desktop
+tools/             build-main, bundle-tor, leak-test, install-desktop; android/: build-node, fetch-tor, build-apk, leak-test, e2e
 tests/             Vitest: vault, password, SOCKS, Tor-mode HTTP, netguard, OAuth1, Garmin flow (mock server), trackers, P&L
 ```
 
@@ -294,6 +316,16 @@ npm run typecheck
 ```bash
 tools/leak-test.sh    # network leak test in a namespace (Linux, needs user namespaces)
 ```
+
+```bash
+ANDROID_SERIAL=emulator-5554 node tools/android/leak-test.mjs android/app/build/outputs/apk/debug/app-x86_64-debug.apk
+```
+
+```bash
+ANDROID_SERIAL=emulator-5554 node tools/android/e2e.mjs android/app/build/outputs/apk/debug/app-x86_64-debug.apk
+```
+
+The Android tests need an emulator with a Google APIs image (rootable, not Play Store).
 
 **Keyboard:** Ctrl+1…5 screens · Ctrl+K check in · Ctrl+L lock · Ctrl+R sync · Ctrl+, security · ←/→ read a focused chart
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../../store/store";
 import { useAnalytics } from "../../store/analytics";
-import { bridge, errText } from "../../store/bridge";
+import { bridge, errText, DEVICE } from "../../store/bridge";
 import { useActions } from "../actions";
 import { Field, Segmented, Sheet, Slider } from "../controls";
 import { deriveAddress, isExtendedKey, parseXpub, GAP_LIMITS, type BtcScript } from "../../core/xpub";
@@ -119,7 +119,7 @@ export function AddAccountSheet({ open, onClose }: { open: boolean; onClose: () 
         <Field label="Name (optional)"><input className="halo-field" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={k.name} maxLength={60} /></Field>
         <div className="mx-callout">
           <b>Read-only, address only</b>
-          <span>Moodix never asks for private keys or seed phrases and can't move funds.{xpOk ? " Your extended key stays on this computer: Moodix derives the addresses itself and looks each one up separately" + (net.mode !== "off" ? ", each over its own Tor circuit, in random order." : ".") : net.mode !== "off" ? " This address gets its own Tor circuit, so providers can't link it to your other addresses." : " Turn on Tor in Security to hide your IP from these providers."}</span>
+          <span>Moodix never asks for private keys or seed phrases and can't move funds.{xpOk ? ` Your extended key stays on this ${DEVICE}: Moodix derives the addresses itself and looks each one up separately` + (net.mode !== "off" ? ", each over its own Tor circuit, in random order." : ".") : net.mode !== "off" ? " This address gets its own Tor circuit, so providers can't link it to your other addresses." : " Turn on Tor in Security to hide your IP from these providers."}</span>
         </div>
         {err && <span className="mx-gate__err">{err}</span>}
       </div>
@@ -243,7 +243,7 @@ export function EraseSheet({ open, onClose }: { open: boolean; onClose: () => vo
         <button className="halo-btn halo-btn--pill mx-danger" disabled={!pw} onClick={async () => { try { await bridge.erase(pw); } catch (e) { setErr(errText(e)); } }}>Erase</button>
       </>}>
       <div className="mx-form">
-        <p className="mx-lead">This deletes the vault with {health.length} health days, {accounts.length} accounts and your Garmin connection from this computer. It can't be undone. Export a backup first if you might want it back.</p>
+        <p className="mx-lead">This deletes the vault with {health.length} health days, {accounts.length} accounts and your Garmin connection from this {DEVICE}. It can't be undone. Export a backup first if you might want it back.</p>
         <Field label="Password"><input className="halo-field" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus /></Field>
         {err && <span className="mx-gate__err">{err}</span>}
       </div>

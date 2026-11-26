@@ -626,3 +626,102 @@ body:has(.mx-sheet-layer.is-open) :is(.mx-toolbar__title, .mx-sidebar__brand, .m
 .mx-sub { display: block; font-size: 11px; line-height: 14px; font-weight: 400; color: var(--halo-label-2); }
 .mx-linkbtn { justify-self: start; border: 0; background: none; padding: 2px 0; color: var(--halo-accent); font: inherit; font-size: 13px; cursor: pointer; }
 .mx-linkbtn:hover { text-decoration: underline; }
+
+/* ---------------------------------------------------------------- phone */
+/*
+ * Phones (the Android app, or any narrow window): one column, a floating tab bar instead of the
+ * sidebar, and room for the status and navigation bars. The Android app draws edge to edge and
+ * sets --safe-* to the bars' sizes.
+ */
+:root { --safe-top: 0px; --safe-bottom: 0px; --safe-left: 0px; --safe-right: 0px; }
+.mx-tabs, .mx-tabmenu, .mx-edge-bottom { display: none; }
+@media (max-width: 760px) {
+  .mx-window, .mx-window--gate { grid-template-columns: minmax(0, 1fr); }
+  .mx-sidebar.lg, .mx-ambient, .mx-caps, .mx-windowbar, .mx-demo-chip { display: none; }
+  .mx-main { grid-column: 1; }
+
+  /* toolbar: title and the essential actions */
+  .mx-toolbar { height: calc(58px + var(--safe-top)); padding: var(--safe-top) calc(10px + var(--safe-right)) 0 calc(18px + var(--safe-left)); gap: 8px; }
+  .mx-toolbar__text span { display: none; }
+  .mx-toolbar__title h1 { font-size: 24px; }
+  .mx-toolbar > .lg-btn--icon { display: none; } /* settings live in the tab bar's menu */
+  .mx-toolbar .lg-btn { height: 38px; min-width: 38px; }
+  .mx-group.lg-group { height: 38px; }
+  .mx-edge.lg-edge { height: calc(86px + var(--safe-top)); }
+  .mx-scroll { padding: calc(66px + var(--safe-top)) calc(12px + var(--safe-right)) calc(108px + var(--safe-bottom)) calc(12px + var(--safe-left)); }
+  .lg-edge--bottom.mx-edge-bottom { display: block; height: calc(96px + var(--safe-bottom)); z-index: 22; }
+
+  /* floating tab bar */
+  .mx-tabs { display: flex; left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); bottom: calc(12px + var(--safe-bottom)); z-index: 40; }
+  .mx-tabs .lg-tabbar { --n: 5; height: 60px; }
+  .mx-tabs .lg-tabbar button svg { width: 22px; height: 22px; }
+  .mx-tabs .lg-tabbar button span { font-size: 10px; }
+  .mx-tabs .lg-tabbar.is-none .lg-tabbar__indicator { opacity: 0; }
+  .mx-tabs .lg-tabs__search { width: 60px; height: 60px; color: var(--halo-label); }
+  .mx-tabs .lg-tabs__search[aria-expanded="true"] { color: var(--halo-accent); }
+  .mx-tabmenu {
+    display: grid; position: absolute; right: calc(12px + var(--safe-right)); bottom: calc(84px + var(--safe-bottom)); z-index: 41;
+    min-width: 200px; padding: 6px; --r: 24px; border-radius: var(--r);
+    background: color-mix(in srgb, var(--halo-canvas) 70%, transparent);
+    box-shadow: var(--halo-shadow-floating);
+    animation: lg-pop var(--lg-gel-t) var(--lg-gel) both;
+  }
+  .mx-tabmenu[hidden] { display: none; }
+  .mx-tabmenu a, .mx-tabmenu button {
+    display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 14px; border: 0; border-radius: 18px;
+    background: transparent; color: var(--halo-label); font-size: 15px; text-decoration: none; cursor: pointer;
+  }
+  .mx-tabmenu a[aria-current="page"] { background: rgba(120, 120, 128, 0.16); font-weight: 600; }
+  .mx-tabmenu svg { width: 20px; height: 20px; color: var(--halo-accent); }
+  .mx-tabscrim { position: absolute; inset: 0; z-index: 39; }
+
+  .mx-syncbar { bottom: calc(86px + var(--safe-bottom)); }
+  .mx-toast.halo-notification { bottom: calc(88px + var(--safe-bottom)); max-width: calc(100vw - 32px); }
+
+  /* sheets rise from the bottom, full width */
+  .mx-sheet-layer { place-items: end center; }
+  .mx-sheet.lg {
+    width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)) !important; max-width: none; /* beats the sheet's desktop width */
+    max-height: calc(100vh - var(--safe-top) - 24px);
+    margin-bottom: calc(8px + var(--safe-bottom)); border-radius: 28px;
+    transform: translateY(24px);
+  }
+  .mx-sheet.lg > * { max-width: 100%; }
+  .mx-form--grid { grid-template-columns: minmax(0, 1fr); }
+  .mx-sheet__foot { flex-wrap: wrap; }
+  .mx-sheet__foot .halo-btn { --h: 44px; flex: 1; }
+
+  /* gate (setup, unlock, welcome) */
+  .mx-window--gate { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); place-items: start center; }
+  .mx-gate { padding: 36px 20px 28px; gap: 28px; }
+  .mx-gate__stage { gap: 22px; }
+  .mx-gate h1.halo-display { font-size: 32px; line-height: 38px; }
+  .mx-gate__form, .mx-gate__form--narrow, .mx-gate__choices { width: 100%; }
+
+  /* controls fit the width */
+  .mx-filters { flex-wrap: wrap; row-gap: 10px; }
+  .mx-seg.lg-seg, .mx-seg--range.lg-seg, .mx-seg--range6.lg-seg, .mx-seg--sm.lg-seg { min-width: 0; width: 100%; }
+  .mx-seg.lg-seg button { font-size: 12px; padding: 0 2px; }
+  .mx-tiles, .mx-stats--tiles { gap: 10px; }
+  .mx-tile { min-width: 0; }
+  .mx-divrows li { grid-template-columns: minmax(0, 92px) minmax(60px, 1fr) minmax(0, max-content); gap: 8px; padding: 2px 2px; }
+  .mx-divrows__label { white-space: normal; line-height: 15px; }
+
+  /* settings rows: a segmented choice goes under its label */
+  .halo-rows > li:has(.lg-seg) { flex-wrap: wrap; padding-top: 12px; padding-bottom: 12px; row-gap: 10px; }
+  .halo-rows > li:has(.lg-seg) > .grow { flex: 1 1 100%; }
+  .halo-rows > li .lg-seg { width: 100%; }
+  .halo-rows > li { padding-top: 10px; padding-bottom: 10px; }
+
+  /* touch: horizontal drags move a chart's crosshair, vertical ones still scroll */
+  .mx-chart { touch-action: pan-y; }
+}
+@container (max-width: 560px) {
+  .mx-grid--today, .mx-grid--2, .mx-grid--edge { grid-template-columns: minmax(0, 1fr); }
+  .mx-grid--today > *, .mx-grid--2 > *, .mx-grid--edge > * { grid-column: 1 / -1; grid-row: auto; }
+  .mx-hero__parts { grid-template-columns: minmax(0, 1fr); }
+  .mx-hero { grid-template-columns: minmax(0, 1fr); padding: 18px 18px 20px; row-gap: 14px; justify-items: center; }
+  .mx-hero__orb { width: 168px; height: 168px; }
+  .mx-hero__text { justify-items: center; text-align: center; }
+  .mx-hero__parts { justify-self: stretch; }
+}

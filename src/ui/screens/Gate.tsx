@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../../store/store";
-import { bridge, errText } from "../../store/bridge";
+import { bridge, errText, DEVICE } from "../../store/bridge";
 import { Orb } from "../kit";
 import { Switch } from "../controls";
 import { passwordStrength, MIN_LENGTH } from "../../core/password";
@@ -47,7 +47,7 @@ export function SetupScreen() {
       <div className="mx-gate__stage halo-blur-in">
         <Orb mood={mood} size={110} label="Moodix" />
         <h1 className="halo-display">Your data, locked<br />with your password.</h1>
-        <p>Moodix keeps your health data, wallets and accounts in one encrypted file on this computer. Nothing opens without this password.</p>
+        <p>Moodix keeps your health data, wallets and accounts in one encrypted file on this {DEVICE}. Nothing opens without this password.</p>
       </div>
       <form className="mx-gate__form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <input className="halo-field" type="password" autoComplete="new-password" placeholder="Choose a password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus aria-label="New password" />
@@ -56,7 +56,7 @@ export function SetupScreen() {
         {pw2 && pw !== pw2 && <span className="mx-gate__err">The two passwords don't match.</span>}
         <label className="mx-gate__check">
           <Switch label="Route all connections through Tor" checked={tor} onChange={setTor} />
-          <span><b>Route everything through Tor</b><small>Uses the Tor built into Moodix. Wallets, DEX accounts and prices never leave this computer outside Tor. Garmin blocks Tor, so Garmin alone connects directly. You can change both later in Security.</small></span>
+          <span><b>Route everything through Tor</b><small>Uses the Tor built into Moodix. Wallets, DEX accounts and prices never leave this {DEVICE} outside Tor. Garmin blocks Tor, so Garmin alone connects directly. You can change both later in Security.</small></span>
         </label>
         <label className="mx-gate__check">
           <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
