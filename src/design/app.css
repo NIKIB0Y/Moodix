@@ -80,10 +80,13 @@ h1, h2, h3, p { margin: 0; }
   background: color-mix(in srgb, var(--halo-canvas) 52%, transparent);
   --lg-regular-blur: 28px;
   padding: 14px 10px 10px; display: flex; flex-direction: column; gap: 2px;
-  -webkit-app-region: drag;
 }
-.mx-sidebar a, .mx-sidebar button { -webkit-app-region: no-drag; }
-.mx-sidebar__brand { height: 40px; display: flex; align-items: center; padding: 0 12px; margin-bottom: 18px; }
+/*
+ * Window dragging: only empty, non-interactive areas are drag handles, and no drag area
+ * contains or overlaps a control. Linux (X11 and Wayland) doesn't reliably honour
+ * "no-drag" holes cut into a drag area, so the shell never relies on them.
+ */
+.mx-sidebar__brand { height: 40px; display: flex; align-items: center; padding: 0 12px; margin-bottom: 18px; -webkit-app-region: drag; }
 .mx-sidebar__brand .halo-wordmark { font-size: 22px; }
 .mx-sidebar nav { display: flex; flex-direction: column; gap: 2px; }
 .mx-sidebar nav a {
@@ -111,10 +114,9 @@ h1, h2, h3, p { margin: 0; }
 .mx-toolbar {
   position: absolute; top: 0; left: 0; right: 0; z-index: 25; height: 66px;
   display: flex; align-items: center; gap: 10px; padding: 10px 10px 0 22px;
-  -webkit-app-region: drag;
 }
-.mx-toolbar > *:not(.mx-toolbar__title) { -webkit-app-region: no-drag; }
-.mx-toolbar__title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; }
+.mx-toolbar__title { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; -webkit-app-region: drag; }
+.mx-toolbar__text { min-width: 0; display: flex; align-items: baseline; gap: 12px; }
 .mx-toolbar__title h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: var(--halo-label-heading); }
 .mx-toolbar__title span { font-size: 13px; color: var(--halo-label-2); white-space: nowrap; }
 .mx-toolbar .lg-btn { height: 40px; min-width: 40px; }
@@ -131,8 +133,11 @@ h1, h2, h3, p { margin: 0; }
 .mx-caps button { width: 40px; height: 30px; border: 0; background: transparent; color: var(--halo-label); border-radius: 999px; cursor: pointer; display: grid; place-items: center; }
 .mx-caps button:hover { background: rgba(120, 120, 128, 0.14); }
 .mx-caps button.x:hover { background: #e81123; color: #fff; }
-.mx-windowbar { position: absolute; top: 0; left: 0; right: 0; height: 48px; display: flex; justify-content: flex-end; align-items: center; padding: 0 10px; z-index: 30; -webkit-app-region: drag; }
-.mx-windowbar .mx-caps { -webkit-app-region: no-drag; }
+.mx-windowbar { position: absolute; top: 0; left: 0; right: 0; height: 48px; display: flex; align-items: center; padding: 0 10px; z-index: 30; pointer-events: none; }
+.mx-windowbar__drag { flex: 1; align-self: stretch; -webkit-app-region: drag; pointer-events: auto; }
+.mx-windowbar .mx-caps { pointer-events: auto; }
+/* A sheet can reach up over the drag strips, and drag areas ignore stacking order: switch them off while one is open. */
+body:has(.mx-sheet-layer.is-open) :is(.mx-toolbar__title, .mx-sidebar__brand, .mx-windowbar__drag) { -webkit-app-region: no-drag; }
 
 .mx-scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 80px 26px 48px 20px; }
 .mx-content { max-width: 1320px; margin: 0 auto; container-type: inline-size; }
@@ -502,3 +507,117 @@ h1, h2, h3, p { margin: 0; }
 [data-theme="dark"] .mx-tile:hover { background: #232325; }
 [data-theme="dark"] .mx-third { background: var(--halo-surface-3); }
 [data-theme="dark"] .mx-widget .halo-rows > li { background: var(--halo-surface-3); }
+
+/* ================================================================ v0.2: vault, accounts, Tor */
+
+/* gate: setup, lock, welcome (muted canvas, one orb, one line) */
+.mx-window--gate { display: grid; grid-template-columns: 1fr; place-items: center; background: var(--halo-canvas-muted); overflow-y: auto; }
+.mx-gate { display: grid; justify-items: center; gap: 40px; padding: 56px 40px 40px; max-width: 680px; width: 100%; text-align: center; }
+.mx-gate__stage { display: grid; justify-items: center; gap: 30px; }
+.mx-gate h1.halo-display { font-size: 42px; line-height: 48px; }
+.mx-gate__stage p { font-size: 15px; line-height: 23px; color: var(--halo-label-2); max-width: 500px; margin-top: -10px; }
+.mx-gate__form { display: grid; gap: 12px; width: 420px; max-width: 100%; text-align: left; }
+.mx-gate__form--narrow { width: 340px; }
+.mx-gate__form .halo-field { height: 46px; font-size: 15px; background: var(--halo-surface); box-shadow: var(--halo-shadow-control); }
+.mx-gate__form .halo-btn { --h: 46px; font-size: 15px; margin-top: 6px; }
+.mx-gate__err { font-size: 13px; color: var(--halo-neg-fg); }
+.mx-gate__foot { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--halo-label-2); margin-top: 6px; }
+.mx-gate__check { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 16px; background: var(--halo-surface); cursor: pointer; }
+.mx-gate__check > span { display: grid; gap: 2px; font-size: 14px; }
+.mx-gate__check small { font-size: 12px; line-height: 16px; color: var(--halo-label-2); }
+.mx-gate__check input[type="checkbox"] { width: 20px; height: 20px; margin: 2px 4px 0; accent-color: var(--halo-success); flex: none; }
+.mx-gate__pw { display: flex; gap: 8px; }
+.mx-gate__pw .halo-field { flex: 1; }
+.mx-gate__go.halo-btn { --h: 46px; width: 46px; padding: 0; margin-top: 0; border-radius: 50%; }
+.mx-gate--lock { gap: 48px; }
+.mx-gate__choices { display: grid; gap: 10px; width: 460px; max-width: 100%; }
+.mx-choice { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 0; border-radius: 20px; background: var(--halo-surface); box-shadow: var(--halo-shadow-control); text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.mx-choice:hover { box-shadow: var(--halo-shadow-card); }
+.mx-choice > span:nth-child(2) { flex: 1; display: grid; gap: 2px; font-size: 15px; }
+.mx-choice small { font-size: 12px; color: var(--halo-label-2); }
+.mx-choice > svg { width: 18px; height: 18px; color: var(--halo-label-3); }
+.mx-choice__row { display: flex; gap: 10px; justify-content: center; margin-top: 8px; }
+.mx-choice__row .halo-btn { --h: 44px; padding: 0 22px; }
+
+/* password strength */
+.mx-strength { display: grid; gap: 6px; font-size: 12px; color: var(--halo-label-2); }
+.mx-strength__bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.mx-strength__bars i { height: 4px; border-radius: 2px; background: var(--halo-fill); transition: background-color var(--halo-base) var(--halo-ease); }
+.mx-strength__bars[data-score="0"] i:nth-child(-n+1) { background: #e5163a; }
+.mx-strength__bars[data-score="1"] i:nth-child(-n+1) { background: #e5163a; }
+.mx-strength__bars[data-score="2"] i:nth-child(-n+2) { background: #f0a000; }
+.mx-strength__bars[data-score="3"] i:nth-child(-n+3) { background: #1fb141; }
+.mx-strength__bars[data-score="4"] i { background: #1fb141; }
+
+.mx-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: mx-spin 0.8s linear infinite; }
+@keyframes mx-spin { to { transform: rotate(360deg); } }
+
+/* toolbar: network chip + sync bar */
+.mx-netchip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.mx-netchip--ok { background: color-mix(in srgb, #7d4698 16%, transparent); color: #7d4698; }
+[data-theme="dark"] .mx-netchip--ok { background: rgba(177, 120, 210, 0.2); color: #d4a5f0; }
+.mx-netchip--plain { background: var(--halo-fill); color: var(--halo-label-2); }
+.mx-netchip--wait { background: var(--halo-fill); color: var(--halo-label); }
+.mx-netchip--bad { background: var(--halo-neg-bg); color: var(--halo-neg-fg); }
+.mx-syncbar { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; z-index: 30; display: inline-flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 999px; font-size: 13px;
+  background: var(--halo-surface); box-shadow: var(--halo-shadow-floating); color: var(--halo-label-2); max-width: 70%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* portfolio */
+.mx-acct { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 24px; align-items: center; }
+.mx-acct__value { display: grid; gap: 4px; }
+.mx-acct__title { display: inline-flex; align-items: center; gap: 10px; }
+.mx-acct__title .halo-icon svg { width: 60%; height: 60%; }
+.mx-acct__title small { font-size: 12px; font-weight: 400; color: var(--halo-label-2); }
+.mx-acct__more { display: grid; gap: 14px; padding-top: 6px; border-top: 0.5px solid var(--halo-separator); }
+.mx-table--plain { background: transparent; }
+.mx-table--plain th, .mx-table--plain td { padding: 6px 10px 6px 0; }
+.mx-table--plain td.pos { color: var(--halo-pos-fg); }
+.mx-table--plain td.neg { color: var(--halo-neg-fg); }
+.mx-addrs { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 12px; color: var(--halo-label-2); }
+.mx-mono { font-family: var(--halo-font-mono); font-size: 12.5px; letter-spacing: 0; }
+.mx-row-gap--start { justify-content: flex-start; }
+.mx-btn-sm.halo-btn { --h: 36px; padding: 0 16px; font-size: 13px; }
+.mx-rename { display: inline-flex; gap: 6px; align-items: center; }
+.mx-rename .halo-field { height: 36px; width: 220px; }
+.mx-callout--warn { background: var(--halo-neg-bg); }
+.mx-callout--warn b { color: var(--halo-neg-fg); }
+@container (max-width: 900px) { .mx-acct { grid-template-columns: 1fr; } }
+
+/* add account */
+.mx-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.mx-kinds button, .mx-chips button { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--halo-fill); font-size: 13px; font-weight: 500; cursor: pointer; }
+.mx-kinds button.is-on { background: var(--halo-label); color: var(--halo-canvas); }
+.mx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mx-chips button.is-on { background: color-mix(in srgb, var(--halo-accent) 16%, transparent); color: var(--halo-accent); }
+.mx-textarea { height: auto !important; min-height: 96px; padding: 10px 12px; resize: vertical; font-family: var(--halo-font-mono); font-size: 12.5px; line-height: 18px; }
+
+/* security */
+.mx-seg--wide.lg-seg { width: 100%; }
+.mx-inline-form { display: flex; gap: 8px; align-items: center; }
+.mx-inline-form .halo-field { height: 36px; flex: 1; }
+.mx-torstatus { display: grid; gap: 6px; }
+.mx-torstatus__bar { height: 6px; border-radius: 3px; background: var(--halo-fill); overflow: hidden; }
+.mx-torstatus__bar i { display: block; height: 100%; border-radius: 3px; background: #7d4698; transition: width var(--halo-slow) var(--halo-ease); }
+.lg-btn:disabled, .lg-group > button:disabled { opacity: 0.38; pointer-events: none; }
+
+/* deposits/withdrawals pinned to a line chart */
+.mx-linemark--pos { fill: var(--viz-pos); }
+.mx-linemark--neg { fill: var(--viz-neg); }
+
+/* portfolio: ranges, breakdown, positions */
+.mx-filters--wrap { flex-wrap: wrap; row-gap: 10px; }
+.mx-seg--range6.lg-seg { width: 440px; }
+.mx-seg--small.lg-seg { width: 150px; height: 32px; }
+.mx-daterange { display: inline-flex; align-items: center; gap: 6px; color: var(--halo-label-2); }
+.mx-daterange .halo-field { height: 34px; padding: 0 10px; width: 150px; }
+.mx-breakdown { display: grid; gap: 6px; margin-top: 6px; }
+.mx-table--tight th, .mx-table--tight td { padding: 4px 10px 4px 0; }
+.mx-table--tight th { font-weight: 400; color: var(--halo-label-2); }
+.mx-table--tight td { text-align: right; }
+.mx-table__total th, .mx-table__total td { font-weight: 600; color: var(--halo-label); border-bottom: 0; }
+.mx-reconcile b { color: var(--halo-label); font-weight: 600; }
+.mx-split { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--halo-label-2); }
+.mx-split b { color: var(--halo-label); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mx-table-scroll { overflow-x: auto; }
+.mx-linkbtn { justify-self: start; border: 0; background: none; padding: 2px 0; color: var(--halo-accent); font: inherit; font-size: 13px; cursor: pointer; }
+.mx-linkbtn:hover { text-decoration: underline; }

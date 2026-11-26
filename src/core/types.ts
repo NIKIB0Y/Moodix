@@ -37,9 +37,11 @@ export interface HealthDay {
 
 export type Side = "long" | "short";
 
+/** A closing execution with realised P&L, from a DEX account (or demo data). */
 export interface Trade {
   id: string;
-  /** ISO datetime of entry (local time, no zone needed). */
+  accountId?: string;
+  /** ISO datetime (local time, no zone). */
   openedAt: string;
   closedAt?: string;
   symbol: string;
@@ -47,14 +49,184 @@ export interface Trade {
   qty: number;
   entry?: number;
   exit?: number;
-  /** Net realised P&L after fees, account currency. */
+  /** Net realised P&L after the closing fee, USD. */
   pnl: number;
   fees?: number;
-  /** Planned risk in currency, for R-multiples. */
-  risk?: number;
-  followedPlan?: boolean;
-  note?: string;
-  source: TradeSource;
+  source: "hyperliquid" | "dydx" | "demo";
+}
+
+/* ---------------------------------------------------------------- accounts */
+
+export type AccountKind = "hyperliquid" | "dydx" | "evm" | "bitcoin" | "solana";
+
+export interface Account {
+  id: string;
+  kind: AccountKind;
+  label: string;
+  /** One address for most kinds; Bitcoin accounts can hold several. */
+  addresses: string[];
+  /** EVM: chain ids to scan (see EVM_CHAINS). */
+  chains?: string[];
+  /** Bitcoin extended key: address type and gap limit. */
+  btc?: { script: "p2pkh" | "p2sh-p2wpkh" | "p2wpkh" | "p2tr"; gap: number };
+  /** Counts toward Edge (body state vs P&L). On for DEX accounts, off for wallets by default. */
+  inEdge: boolean;
+  addedAt: string;
+  demo?: boolean;
+}
+
+export interface Position {
+  coin: string;
+  /** Signed size: positive long, negative short. */
+  size: number;
+  entry?: number;
+  value?: number;
+  unrealized?: number;
+}
+
+export interface Holding {
+  asset: string;
+  chain?: string;
+  amount: number;
+  price?: number;
+  value?: number;
+}
+
+export interface DailyPnl {
+  date: ISODate;
+  /** Total P&L for the day, USD. */
+  pnl: number;
+  realized?: number;
+  /** Price moves of open positions and holdings (pnl − realised + fees − funding). */
+  moves?: number;
+  funding?: number;
+  fees?: number;
+  /** Closing trades that day (DEX). */
+  trades?: number;
+  /** A multi-day step from account history, not a single day: counted in totals, left out of Edge. */
+  coarse?: boolean;
+}
+
+/**
+ * One point of an account's history. `p` is cumulative P&L since the account began, with
+ * fees, funding and open positions included, so P&L between two times is p(b) − p(a) and
+ * deposits/withdrawals in between are (v(b) − v(a)) − (p(b) − p(a)).
+ */
+export interface ValuePoint { t: number; v: number; p: number }
+
+/** Money moving into or out of an account. `usd` is signed: + in, − out (0 if it couldn't be priced). */
+export interface Flow {
+  t: number;
+  usd: number;
+  kind: "deposit" | "withdrawal" | "transfer-in" | "transfer-out";
+  asset?: string;
+  amount?: number;
+  detail?: string;
+}
+
+/** P&L components per hour (only hours with activity): realised on closes, fees paid, funding received (+) or paid (−). */
+export type PnlParts = [t: number, realized: number, fees: number, funding: number];
+
+/** A trading decision inside a position: opening it, adding, reducing, closing. */
+export interface Decision { t: number; kind: "open" | "add" | "reduce" | "close"; size: number; px: number }
+
+/** A position from the first fill that opened it to the fill that brought it back to flat. */
+export interface PositionTrip {
+  id: string;
+  accountId: string;
+  coin: string;
+  side: Side;
+  openedAt: number;
+  closedAt?: number;
+  /** Fills before this one are outside the history Moodix has; the start is approximate. */
+  partial?: boolean;
+  decisions: Decision[];
+  /** Largest absolute size held. */
+  maxSize: number;
+  /** Size-weighted entry price of opens and adds; exit likewise for reduces and closes. */
+  entry?: number;
+  exit?: number;
+  realized: number;
+  fees: number;
+  funding: number;
+  /** Open positions only: unrealised P&L right now. */
+  unrealized?: number;
+  /** realised − fees + funding (+ unrealised while open). */
+  pnl: number;
+}
+
+export interface VaultHolding { name: string; address: string; equity: number; pnl?: number; allTimePnl?: number; lockedUntil?: number }
+
+export interface AccountState {
+  accountId: string;
+  syncedAt?: string;
+  error?: string;
+  /** Current value, USD. */
+  value?: number;
+  unrealized?: number;
+  positions: Position[];
+  holdings: Holding[];
+  daily: DailyPnl[];
+  equity: { date: ISODate; value: number }[];
+  trades: Trade[];
+  /** Wallets: daily holdings snapshots, so token P&L can be tracked from the day the wallet was added. */
+  snapshots: { date: ISODate; holdings: Holding[] }[];
+  /** Tracker-specific resume points (e.g. last fill time). */
+  cursor?: Record<string, number | string>;
+  /** Plain-language caveats shown with the account. */
+  notes?: string[];
+  /** Fine-grained value and P&L history (Hyperliquid); other kinds use daily + equity. */
+  series?: ValuePoint[];
+  /** Deposits, withdrawals and transfers. */
+  flows?: Flow[];
+  /** Hourly realised/fees/funding, for exact breakdowns of any time range. */
+  parts?: PnlParts[];
+  /** Positions rebuilt from fills, closed and open. */
+  trips?: PositionTrip[];
+  vaults?: VaultHolding[];
+  /** Where the value sits, e.g. Perps / Spot / Vaults. */
+  split?: { label: string; value: number }[];
+  /** Tracker raw data (e.g. fills) kept in the vault for incremental syncs; not sent to the UI. */
+  raw?: unknown;
+}
+
+export const emptyState = (accountId: string): AccountState => ({ accountId, positions: [], holdings: [], daily: [], equity: [], trades: [], snapshots: [] });
+
+/* ---------------------------------------------------------------- Garmin + network */
+
+export interface GarminStatus {
+  connected: boolean;
+  email?: string;
+  displayName?: string;
+  lastSync?: string;
+  error?: string;
+}
+
+/** off: direct · builtin: the Tor that ships inside Moodix · external: an existing Tor SOCKS port on this machine. */
+export type TorMode = "off" | "builtin" | "external";
+
+export interface NetworkSettings {
+  tor: TorMode;
+  /** host:port of an existing Tor SOCKS port (external mode). Loopback only. */
+  externalSocks: string;
+  /** Optional custom Solana RPC (public one is rate limited). */
+  solanaRpc?: string;
+  /** Garmin connects directly even when Tor is on (everything else still uses Tor). */
+  garminDirect?: boolean;
+}
+
+export interface NetStatus {
+  mode: TorMode;
+  state: "blocked" | "direct" | "starting" | "ready" | "error";
+  progress?: number;
+  message?: string;
+}
+
+export interface SyncStatus {
+  running: boolean;
+  step?: string;
+  lastRun?: string;
+  errors?: string[];
 }
 
 /** Pre-market self check-in. */
@@ -65,41 +237,65 @@ export interface CheckIn {
   /** 0–100 */
   calm: number;
   note?: string;
+  demo?: boolean;
 }
 
 export type Mood = "calm" | "balanced" | "energised" | "stressed" | "low";
 
+/** Rules about when to take on new risk (swing and position trading). 0 switches a rule off. */
 export interface Guardrails {
-  /** Normal maximum daily loss, account currency. */
-  dailyLossLimit: number;
-  /** Shrink the daily loss limit with readiness. */
-  scaleWithReadiness: boolean;
-  /** Stop for the day after this many consecutive losses (0 = off). */
-  maxConsecutiveLosses: number;
-  /** Max trades on Stressed or Low days (0 = off). */
-  maxTradesOnRedDays: number;
-  /** Warn when last night's sleep was shorter than this (0 = off). */
+  /** Hold off on opening or adding when the morning's Moodix index is below this. */
+  minReadinessToOpen: number;
+  /** Hold off on opening or adding after a night shorter than this (hours). */
   minSleepHours: number;
+  /** Stop adding risk when P&L is this far below its 90-day peak (% of account value). */
+  maxDrawdownPct: number;
+  /** Total perp exposure ÷ account value. */
+  maxLeverage: number;
+  /** Largest single position as % of account value. */
+  maxPositionPct: number;
+  /** A closed position losing this much (% of account value) starts a cool-off… */
+  bigLossPct: number;
+  /** …of this many days without opening new positions. */
+  coolOffDays: number;
+}
+
+export interface SecuritySettings {
+  /** Lock after this many idle minutes (0 = never). */
+  autoLockMinutes: number;
+  /** Lock when the screen locks or the computer sleeps. */
+  lockOnSleep: boolean;
 }
 
 export interface Settings {
-  currency: string;
   theme: "system" | "light" | "dark";
   guardrails: Guardrails;
+  security: SecuritySettings;
+  network: NetworkSettings;
+  /** Hours between automatic syncs while unlocked. */
+  syncEveryHours: number;
+  /** Days of Garmin history to fetch on first connect. */
+  garminInitialDays: number;
   /** Set once the user has passed onboarding. */
   onboarded: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  currency: "USD",
   theme: "system",
   onboarded: false,
+  security: { autoLockMinutes: 15, lockOnSleep: true },
+  // Everything over the built-in Tor, except Garmin, which blocks Tor outright (Cloudflare 1009).
+  network: { tor: "builtin", externalSocks: "127.0.0.1:9050", garminDirect: true },
+  syncEveryHours: 2,
+  garminInitialDays: 90,
   guardrails: {
-    dailyLossLimit: 600,
-    scaleWithReadiness: true,
-    maxConsecutiveLosses: 3,
-    maxTradesOnRedDays: 3,
+    minReadinessToOpen: 45,
     minSleepHours: 6,
+    maxDrawdownPct: 15,
+    maxLeverage: 3,
+    maxPositionPct: 50,
+    bigLossPct: 5,
+    coolOffDays: 2,
   },
 };
 

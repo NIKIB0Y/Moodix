@@ -1,5 +1,5 @@
 /* Simple original line glyphs, 24×24, drawn with currentColor (same family as the Halo demo). */
-const P: Record<string, string> = {
+const P = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
@@ -25,6 +25,7 @@ const P: Record<string, string> = {
   ellipsis: '<circle cx="6" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18" cy="12" r="1.4" fill="currentColor"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+  lock: '<rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   shield: '<path d="M12 3l7 3v5.5c0 4.5-3 8-7 9.5-4-1.5-7-5-7-9.5V6z"/>',
   book: '<path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>',
   bolt: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>',
@@ -42,8 +43,9 @@ const P: Record<string, string> = {
   max: '<rect x="5.5" y="5.5" width="13" height="13" rx="2"/>',
   restore: '<rect x="5" y="8" width="11" height="11" rx="2"/><path d="M8.5 5h8.5a2 2 0 0 1 2 2v8.5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  replay: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>',
   steps: '<path d="M8 3.5c2 0 2.8 2.2 2.8 4.5S9.6 12 8 12 5.2 10.3 5.2 8 6 3.5 8 3.5zM6 14.5h4.2v1.8a2.1 2.1 0 0 1-4.2 0zM16 7.5c2 0 2.8 2.2 2.8 4.5s-1.2 4-2.8 4-2.8-1.7-2.8-4 .8-4.5 2.8-4.5zM14 18.5h4.2v.3a2.1 2.1 0 0 1-4.2 0z"/>',
-};
+} satisfies Record<string, string>;
 
 export type IconName = keyof typeof P;
 

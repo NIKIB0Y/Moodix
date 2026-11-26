@@ -2,79 +2,58 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { ActionsCtx, go, type Actions } from "./ui/actions";
 import { useStore } from "./store/store";
 import { useAnalytics } from "./store/analytics";
+import { bridge, errText } from "./store/bridge";
 import { useGlass } from "./design/glass";
 import { Icon, type IconName } from "./ui/icons";
 import { GlassButton, GlassGroup, Toast } from "./ui/controls";
 import { Orb } from "./ui/kit";
 import { MOOD_META } from "./core/readiness";
 import { longDate } from "./core/format";
-import { importFiles, type PendingTradeCSV } from "./importers";
+import { importFiles } from "./importers";
 import { TodayScreen } from "./ui/screens/Today";
 import { TrendsScreen } from "./ui/screens/Trends";
-import { JournalScreen } from "./ui/screens/Journal";
+import { PortfolioScreen } from "./ui/screens/Portfolio";
 import { EdgeScreen } from "./ui/screens/Edge";
 import { RulesScreen } from "./ui/screens/Rules";
-import { DataScreen } from "./ui/screens/Data";
-import { Onboarding } from "./ui/screens/Onboarding";
-import { CheckInSheet, LogTradeSheet, TradeCsvSheet } from "./ui/screens/Sheets";
+import { ConnectionsScreen } from "./ui/screens/Connections";
+import { SecurityScreen } from "./ui/screens/Security";
+import { LockScreen, SetupScreen, Welcome } from "./ui/screens/Gate";
+import { AddAccountSheet, ChangePasswordSheet, CheckInSheet, EraseSheet, GarminSheet, RestoreSheet } from "./ui/screens/Sheets";
 import type { MetricKey } from "./core/types";
 import { TREND_METRICS } from "./core/metrics";
 
 /* ---------- routing ---------- */
-export type Route = { name: "today" | "trends" | "journal" | "edge" | "rules" | "data"; metric?: MetricKey };
+type RouteName = "today" | "trends" | "portfolio" | "edge" | "rules" | "connections" | "security";
+export type Route = { name: RouteName; metric?: MetricKey };
 
 function parseHash(h: string): Route {
   const [name, arg] = h.replace(/^#\/?/, "").split("/");
   if (name === "trends") return { name, metric: TREND_METRICS.includes(arg as MetricKey) ? (arg as MetricKey) : undefined };
-  if (["journal", "edge", "rules", "data"].includes(name)) return { name: name as Route["name"] };
+  if (["portfolio", "edge", "rules", "connections", "security"].includes(name)) return { name: name as RouteName };
   return { name: "today" };
 }
 
-
-const NAV: { name: Route["name"]; label: string; icon: IconName; hash: string }[] = [
+const NAV: { name: RouteName; label: string; icon: IconName; hash: string }[] = [
   { name: "today", label: "Today", icon: "mood", hash: "#/today" },
   { name: "trends", label: "Trends", icon: "trend", hash: "#/trends" },
-  { name: "journal", label: "Journal", icon: "book", hash: "#/journal" },
+  { name: "portfolio", label: "Portfolio", icon: "bars", hash: "#/portfolio" },
   { name: "edge", label: "Edge", icon: "predict", hash: "#/edge" },
   { name: "rules", label: "Rules", icon: "shield", hash: "#/rules" },
 ];
+const TITLES: Record<RouteName, string> = { today: "Today", trends: "Trends", portfolio: "Portfolio", edge: "Edge", rules: "Rules", connections: "Connections", security: "Security" };
 
-declare global {
-  interface Window {
-    moodixDesktop?: {
-      platform: string;
-      minimize(): void;
-      toggleMaximize(): void;
-      close(): void;
-      getState(): Promise<{ maximized: boolean }>;
-      onState(cb: (s: { maximized: boolean }) => void): () => void;
-    };
-  }
-}
+type SheetName = null | "checkin" | "account" | "garmin" | "password" | "erase" | "restore";
 
 export function App() {
   const store = useStore();
-  const a = useAnalytics();
-  const [route, setRoute] = useState<Route>(() => parseHash(location.hash));
-  const [sheet, setSheet] = useState<null | "checkin" | "trade">(null);
-  const [csvQueue, setCsvQueue] = useState<PendingTradeCSV[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<SheetName>(null);
   const [converge, setConverge] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const on = () => { setRoute(parseHash(location.hash)); scrollRef.current?.scrollTo({ top: 0 }); };
-    addEventListener("hashchange", on);
-    return () => removeEventListener("hashchange", on);
-  }, []);
-
-  // Theme + mood on <html>: the mood drives the orb and accent everywhere.
-  const mood = a.todayReadiness?.mood;
+  // Theme on <html>
   useEffect(() => {
     const root = document.documentElement;
-    root.dataset.mood = mood ? MOOD_META[mood].orb : "blue";
     const apply = () => {
       const t = store.settings.theme;
       const dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
@@ -84,33 +63,49 @@ export function App() {
     const mq = matchMedia("(prefers-color-scheme: dark)");
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
-  }, [mood, store.settings.theme]);
+  }, [store.settings.theme]);
+
+  // Activity keeps the vault open; auto-lock happens in the main process.
+  useEffect(() => {
+    if (store.phase !== "unlocked") return;
+    let last = 0;
+    const ping = () => { const n = Date.now(); if (n - last > 20_000) { last = n; void bridge.activity(); } };
+    addEventListener("pointerdown", ping, { passive: true });
+    addEventListener("keydown", ping);
+    addEventListener("wheel", ping, { passive: true });
+    return () => { removeEventListener("pointerdown", ping); removeEventListener("keydown", ping); removeEventListener("wheel", ping); };
+  }, [store.phase]);
+
+  // Garmin asks for an MFA code: make sure the Garmin sheet is open to show it.
+  useEffect(() => { if (store.mfaPending) setSheet("garmin"); }, [store.mfaPending]);
 
   const handleFiles = useCallback(async (files: File[]) => {
     if (!files.length) return;
-    const r = await importFiles(files);
-    let msg = "";
-    if (r.health.length) {
-      const res = await store.addHealth(r.health);
-      msg = `${res.added + res.updated} days of health data from ${r.kinds.join(", ")}.`;
-      setConverge(`${r.health.length} days in. Your baseline is ready.`);
-    }
-    if (r.tradeFiles.length) setCsvQueue((q) => [...q, ...r.tradeFiles]);
-    if (r.errors.length) msg += (msg ? " " : "") + r.errors.join(" · ");
-    if (!r.health.length && !r.tradeFiles.length && !r.errors.length) msg = "No Garmin wellness data found in those files.";
-    if (msg) setToast(msg);
+    try {
+      const r = await importFiles(files);
+      let msg = "";
+      if (r.health.length) {
+        await store.addHealth(r.health);
+        msg = `${r.health.length} days of health data from ${r.kinds.join(", ")}.`;
+        setConverge(`${r.health.length} days in. Your baseline is ready.`);
+      }
+      if (r.errors.length) msg += (msg ? " " : "") + r.errors.join(" · ");
+      if (!r.health.length && !r.errors.length) msg = "No Garmin wellness data found in those files.";
+      if (msg) setToast(msg);
+    } catch (e) { setToast(errText(e)); }
   }, [store]);
 
   const actions: Actions = {
     checkIn: () => setSheet("checkin"),
-    logTrade: () => setSheet("trade"),
-    pickFiles: () => fileRef.current?.click(),
+    logTrade: () => setSheet("account"),
+    pickFiles: () => go("#/connections"),
     handleFiles,
     toast: setToast,
   };
 
-  // Drag & drop anywhere in the window.
+  // Drag & drop Garmin export files (fallback import).
   useEffect(() => {
+    if (store.phase !== "unlocked") return;
     let depth = 0;
     const enter = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) { depth++; setDragging(true); e.preventDefault(); } };
     const leave = () => { depth = Math.max(0, depth - 1); if (!depth) setDragging(false); };
@@ -118,87 +113,132 @@ export function App() {
     const drop = (e: DragEvent) => { e.preventDefault(); depth = 0; setDragging(false); handleFiles([...(e.dataTransfer?.files ?? [])]); };
     addEventListener("dragenter", enter); addEventListener("dragleave", leave); addEventListener("dragover", over); addEventListener("drop", drop);
     return () => { removeEventListener("dragenter", enter); removeEventListener("dragleave", leave); removeEventListener("dragover", over); removeEventListener("drop", drop); };
-  }, [handleFiles]);
+  }, [handleFiles, store.phase]);
 
-  // Keyboard shortcuts: Ctrl+1…5 switch screens, Ctrl+I import, Ctrl+K check in, Ctrl+N log trade.
+  const sheets = (
+    <>
+      <CheckInSheet open={sheet === "checkin"} onClose={() => setSheet(null)} />
+      <AddAccountSheet open={sheet === "account"} onClose={() => setSheet(null)} />
+      <GarminSheet open={sheet === "garmin"} onClose={() => setSheet(null)} />
+      <ChangePasswordSheet open={sheet === "password"} onClose={() => setSheet(null)} />
+      <EraseSheet open={sheet === "erase"} onClose={() => setSheet(null)} />
+      <RestoreSheet open={sheet === "restore"} onClose={() => setSheet(null)} />
+      <Toast message={toast} onDone={() => setToast(null)} />
+    </>
+  );
+
+  if (store.phase === "loading") return <div className="mx-boot" />;
+  if (store.phase === "setup" || store.phase === "locked") {
+    return (
+      <ActionsCtx.Provider value={actions}>
+        <div className="mx-window mx-window--gate">
+          <WindowBar />
+          {store.phase === "setup" ? <SetupScreen /> : <LockScreen />}
+        </div>
+      </ActionsCtx.Provider>
+    );
+  }
+  if (!store.settings.onboarded) {
+    return (
+      <ActionsCtx.Provider value={actions}>
+        <div className="mx-window mx-window--gate">
+          <WindowBar />
+          <Welcome onGarmin={() => setSheet("garmin")} onAccount={() => setSheet("account")} />
+          {sheets}
+        </div>
+      </ActionsCtx.Provider>
+    );
+  }
+  return (
+    <ActionsCtx.Provider value={actions}>
+      <Main setSheet={setSheet} converge={converge} setConverge={setConverge} />
+      {dragging && <DropOverlay />}
+      {sheets}
+    </ActionsCtx.Provider>
+  );
+}
+
+function Main({ setSheet, converge, setConverge }: { setSheet(s: SheetName): void; converge: string | null; setConverge(s: string | null): void }) {
+  const store = useStore();
+  const a = useAnalytics();
+  const [route, setRoute] = useState<Route>(() => parseHash(location.hash));
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const on = () => { setRoute(parseHash(location.hash)); scrollRef.current?.scrollTo({ top: 0 }); };
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
+  }, []);
+
+  // The mood drives the orb and accent everywhere.
+  const mood = a.todayReadiness?.mood;
+  useEffect(() => { document.documentElement.dataset.mood = mood ? MOOD_META[mood].orb : "blue"; }, [mood]);
+
+  // Ctrl+1…5 screens, Ctrl+K check in, Ctrl+L lock, Ctrl+R sync, Ctrl+, security.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const n = Number(e.key);
       if (n >= 1 && n <= NAV.length) { e.preventDefault(); go(NAV[n - 1].hash); }
-      else if (e.key === "i") { e.preventDefault(); fileRef.current?.click(); }
       else if (e.key === "k") { e.preventDefault(); setSheet("checkin"); }
-      else if (e.key === "n") { e.preventDefault(); setSheet("trade"); }
-      else if (e.key === ",") { e.preventDefault(); go("#/data"); }
+      else if (e.key === "l") { e.preventDefault(); void store.lock(); }
+      else if (e.key === "r") { e.preventDefault(); void bridge.syncNow(); }
+      else if (e.key === ",") { e.preventDefault(); go("#/security"); }
     };
     addEventListener("keydown", k);
     return () => removeEventListener("keydown", k);
-  }, []);
-
-  const fileInput = (
-    <input ref={fileRef} type="file" multiple accept=".zip,.json,.csv,.tsv,.txt" hidden
-      onChange={(e) => { handleFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
-  );
-
-  if (!store.loaded) return <div className="mx-boot" />;
-
-  if (!store.settings.onboarded && !store.health.length && !store.trades.length) {
-    return (
-      <ActionsCtx.Provider value={actions}>
-        <div className="mx-window mx-window--onboarding">
-          <WindowBar transparent />
-          <Onboarding />
-          {fileInput}
-          {dragging && <DropOverlay />}
-          <Toast message={toast} onDone={() => setToast(null)} />
-        </div>
-      </ActionsCtx.Provider>
-    );
-  }
-
-  const title = { today: "Today", trends: "Trends", journal: "Journal", edge: "Edge", rules: "Rules", data: "Data & settings" }[route.name];
+  }, [setSheet, store]);
 
   return (
-    <ActionsCtx.Provider value={actions}>
-      <div className="mx-window">
-        <Ambient />
-        <Sidebar route={route} />
-        <main className="mx-main">
-          <div className="lg-edge lg-edge--top mx-edge" aria-hidden="true" />
-          <header className="mx-toolbar">
-            <div className="mx-toolbar__title">
-              <h1>{title}</h1>
+    <div className="mx-window">
+      <Ambient />
+      <Sidebar route={route} />
+      <main className="mx-main">
+        <div className="lg-edge lg-edge--top mx-edge" aria-hidden="true" />
+        <header className="mx-toolbar">
+          <div className="mx-toolbar__title">
+            <div className="mx-toolbar__text">
+              <h1>{TITLES[route.name]}</h1>
               {route.name === "today" && <span>{a.isToday ? longDate(a.asOf) : `Latest data: ${longDate(a.asOf)}`}</span>}
             </div>
-            {store.isDemo && <button className="mx-demo-chip" onClick={() => go("#/data")} title="You're looking at generated demo data">Demo data</button>}
-            <GlassGroup items={[
-              { icon: "sparkles", label: "Check in (Ctrl+K)", onClick: () => setSheet("checkin") },
-              { icon: "plus", label: "Log a trade (Ctrl+N)", onClick: () => setSheet("trade") },
-              { icon: "upload", label: "Import files (Ctrl+I)", onClick: () => fileRef.current?.click() },
-            ]} />
-            <GlassButton icon="gear" label="Data & settings (Ctrl+,)" onClick={() => go("#/data")} />
-            <WindowCaps />
-          </header>
-          <div className="mx-scroll" ref={scrollRef}>
-            <div className="mx-content halo-blur-in" key={route.name + (route.metric ?? "")}>
-              {route.name === "today" && <TodayScreen />}
-              {route.name === "trends" && <TrendsScreen metric={route.metric ?? "hrv"} />}
-              {route.name === "journal" && <JournalScreen />}
-              {route.name === "edge" && <EdgeScreen />}
-              {route.name === "rules" && <RulesScreen />}
-              {route.name === "data" && <DataScreen />}
-            </div>
           </div>
-          {converge && <Converge key={converge} text={converge} onDone={() => setConverge(null)} />}
-        </main>
-        {fileInput}
-        {dragging && <DropOverlay />}
-        <CheckInSheet open={sheet === "checkin"} onClose={() => setSheet(null)} />
-        <LogTradeSheet open={sheet === "trade"} onClose={() => setSheet(null)} />
-        <TradeCsvSheet file={csvQueue[0]} onClose={() => setCsvQueue((q) => q.slice(1))} />
-        <Toast message={toast} onDone={() => setToast(null)} />
-      </div>
-    </ActionsCtx.Provider>
+          {store.isDemo && <button className="mx-demo-chip" onClick={() => go("#/connections")} title="You're looking at generated demo data">Demo data</button>}
+          <NetChip />
+          <GlassGroup items={[
+            { icon: "sparkles", label: "Check in (Ctrl+K)", onClick: () => setSheet("checkin") },
+            { icon: "replay", label: store.sync.running ? `Syncing: ${store.sync.step ?? ""}` : "Sync now (Ctrl+R)", onClick: () => bridge.syncNow(), active: store.sync.running },
+            { icon: "lock", label: "Lock (Ctrl+L)", onClick: () => store.lock() },
+          ]} />
+          <GlassButton icon="gear" label="Security (Ctrl+,)" onClick={() => go("#/security")} />
+          <WindowCaps />
+        </header>
+        <div className="mx-scroll" ref={scrollRef}>
+          <div className="mx-content halo-blur-in" key={route.name + (route.metric ?? "")}>
+            {route.name === "today" && <TodayScreen />}
+            {route.name === "trends" && <TrendsScreen metric={route.metric ?? "hrv"} />}
+            {route.name === "portfolio" && <PortfolioScreen onAdd={() => setSheet("account")} />}
+            {route.name === "edge" && <EdgeScreen />}
+            {route.name === "rules" && <RulesScreen />}
+            {route.name === "connections" && <ConnectionsScreen onGarmin={() => setSheet("garmin")} onAdd={() => setSheet("account")} />}
+            {route.name === "security" && <SecurityScreen onChangePassword={() => setSheet("password")} onErase={() => setSheet("erase")} onRestore={() => setSheet("restore")} />}
+          </div>
+        </div>
+        {store.sync.running && <div className="mx-syncbar" role="status"><span className="mx-spinner" />{store.sync.step ?? "Syncing"}</div>}
+        {converge && <Converge key={converge} text={converge} onDone={() => setConverge(null)} />}
+      </main>
+    </div>
+  );
+}
+
+/** Network state at a glance: Tor on/off and whether it's connected. */
+function NetChip() {
+  const { net } = useStore();
+  const label = net.state === "ready" ? "Tor" : net.state === "direct" ? "Direct" : net.state === "starting" ? `Tor ${net.progress ?? 0}%` : net.state === "error" ? "Tor offline" : "Offline";
+  const tone = net.state === "ready" ? "ok" : net.state === "direct" ? "plain" : net.state === "starting" ? "wait" : "bad";
+  return (
+    <button className={`mx-netchip mx-netchip--${tone}`} onClick={() => go("#/security")} title={net.message ?? label}>
+      <Icon name={net.state === "direct" ? "link" : "shield"} size={13} />{label}
+    </button>
   );
 }
 
@@ -216,8 +256,9 @@ function Sidebar({ route }: { route: Route }) {
             <Icon name={n.icon} />{n.label}
           </a>
         ))}
-        <div className="mx-sidebar__sec">Library</div>
-        <a href="#/data" aria-current={route.name === "data" ? "page" : undefined}><Icon name="link" />Data & settings</a>
+        <div className="mx-sidebar__sec">Settings</div>
+        <a href="#/connections" aria-current={route.name === "connections" ? "page" : undefined}><Icon name="link" />Connections</a>
+        <a href="#/security" aria-current={route.name === "security" ? "page" : undefined}><Icon name="lock" />Security</a>
       </nav>
       <a className="mx-sidebar__now" href="#/today" aria-label={r ? `Right now: ${MOOD_META[r.mood].label}, ${Math.round(r.score)}` : "No readiness yet"}>
         <Orb mood={r?.mood} size={34} />
@@ -242,25 +283,24 @@ function Ambient() {
 
 /* ---------- window caption buttons (Electron only) ---------- */
 function WindowCaps() {
-  const d = window.moodixDesktop;
   const [max, setMax] = useState(false);
   useEffect(() => {
-    if (!d) return;
-    d.getState().then((s) => setMax(s.maximized));
-    return d.onState((s) => setMax(s.maximized));
-  }, [d]);
-  if (!d) return null;
+    if (!bridge.desktop) return;
+    bridge.win.state().then((s) => setMax(s.maximized)).catch(() => undefined);
+    return bridge.on("window-state", (s) => setMax((s as { maximized: boolean }).maximized));
+  }, []);
+  if (!bridge.desktop) return null;
   return (
     <div className="mx-caps">
-      <button aria-label="Minimize" onClick={d.minimize}><Icon name="min" size={14} /></button>
-      <button aria-label={max ? "Restore" : "Maximize"} onClick={d.toggleMaximize}><Icon name={max ? "restore" : "max"} size={14} /></button>
-      <button className="x" aria-label="Close" onClick={d.close}><Icon name="close" size={14} /></button>
+      <button aria-label="Minimize" onClick={() => bridge.win.minimize()}><Icon name="min" size={14} /></button>
+      <button aria-label={max ? "Restore" : "Maximize"} onClick={() => bridge.win.toggleMaximize()}><Icon name={max ? "restore" : "max"} size={14} /></button>
+      <button className="x" aria-label="Close" onClick={() => bridge.win.close()}><Icon name="close" size={14} /></button>
     </div>
   );
 }
 
 function WindowBar({ transparent }: { transparent?: boolean }) {
-  return <div className={`mx-windowbar ${transparent ? "is-transparent" : ""}`}><WindowCaps /></div>;
+  return <div className={`mx-windowbar ${transparent ? "is-transparent" : ""}`}><div className="mx-windowbar__drag" /><WindowCaps /></div>;
 }
 
 /* ---------- drop overlay ---------- */
@@ -271,7 +311,7 @@ function DropOverlay() {
       <div ref={ref} className="lg mx-drop__card" style={{ "--r": "32px" } as CSSProperties}>
         <Icon name="download" size={30} />
         <b>Drop to import</b>
-        <span>Garmin export ZIP or JSON, moodix-garmin.json, health or trade CSV</span>
+        <span>A Garmin account export (ZIP or JSON) or a health CSV</span>
       </div>
     </div>
   );

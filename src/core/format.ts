@@ -1,7 +1,6 @@
 /* Number and text formatting shared by the engine and the UI. */
 
-let CURRENCY = "USD";
-export function setCurrency(c: string) { CURRENCY = c; }
+const CURRENCY = "USD";
 
 export function money(v: number, opts: { sign?: boolean; compact?: boolean; cents?: boolean } = {}): string {
   if (!Number.isFinite(v)) return "–";

@@ -7,28 +7,29 @@ import { METRICS, formatMetric, type TrendSummary } from "../../core/metrics";
 import { money, pct, signed, shortDate, longDate, plural } from "../../core/format";
 import { addDays, parseISODate } from "../../core/stats";
 import { tradeStats } from "../../core/trading";
+import { summarizeRange } from "../../core/history";
 import { Badge, Empty, Metric, Meter, Orb, StateIcon, Widget } from "../kit";
 import { GlassButton } from "../controls";
-import { ActivityBars, AreaLine, DotMatrix, PnlBars, SleepWave } from "../charts/charts";
+import { ActivityBars, AreaLine, DotMatrix, SleepWave } from "../charts/charts";
 import { Moments } from "./Moments";
 import type { MetricKey } from "../../core/types";
 
 export function TodayScreen() {
   const a = useAnalytics();
-  const { trades, checkins } = useStore();
+  const { checkins, accounts, states } = useStore();
+  const trades = useAnalytics().trades;
+  const portfolioValue = accounts.reduce((s, x) => s + (states[x.id]?.value ?? 0), 0);
   const actions = useActions();
   const r = a.todayReadiness;
   const h = a.todayHealth;
   const meta = r ? MOOD_META[r.mood] : undefined;
   const checkedIn = checkins.some((c) => c.date === a.asOf);
 
-  /* last 30 trading days */
-  const recent = a.tradingDays.slice(-30);
-  const recentTrades = useMemo(() => {
-    const from = recent[0]?.date ?? "9999";
-    return trades.filter((t) => (t.closedAt ?? t.openedAt).slice(0, 10) >= from);
-  }, [trades, recent]);
+  /* last 30 days: P&L of all accounts, and the positions closed in that time */
+  const month = useMemo(() => summarizeRange(accounts, states, Date.now() - 30 * 86_400_000, Date.now(), 60), [accounts, states]);
+  const recentTrades = useMemo(() => trades.filter((t) => (t.closedAt ?? t.openedAt).slice(0, 10) >= addDays(a.asOf, -29)), [trades, a.asOf]);
   const st = tradeStats(recentTrades);
+  const openPnl = accounts.reduce((s, x) => s + (states[x.id]?.unrealized ?? 0), 0);
 
   /* readiness calendar: last 18 weeks, aligned to Mondays */
   const cells = useMemo(() => {
@@ -58,7 +59,7 @@ export function TodayScreen() {
           <div className="mx-hero__mood">{meta?.label ?? "Waiting for data"}</div>
           {r && <div className="mx-hero__score"><Metric value={Math.round(r.score)} unit="Moodix index" size={30} /></div>}
           <p className="mx-hero__line">{meta ? `${meta.line} ${meta.trading}` : "Import your Garmin data to see today's state."}</p>
-          {a.isToday && !checkedIn && r && <GlassButton small icon="sparkles" onClick={actions.checkIn}>Check in before the open</GlassButton>}
+          {a.isToday && !checkedIn && r && <GlassButton small icon="sparkles" onClick={actions.checkIn}>Check in</GlassButton>}
         </div>
         {r && (
           <div className="mx-hero__parts">
@@ -70,58 +71,55 @@ export function TodayScreen() {
       {/* Edge today */}
       <Widget
         title="Edge today"
-        badge={f && <Badge value={f.expectedPnl - f.baselinePnl} title="Compared with your average trading day">{money(Math.round(f.expectedPnl - f.baselinePnl), { sign: true })} vs avg</Badge>}
+        badge={f && <Badge value={f.expectedPnl - f.baselinePnl} title="Compared with your average position">{money(Math.round(f.expectedPnl - f.baselinePnl), { sign: true })} vs avg</Badge>}
         onClick={() => go("#/edge")}
         label="Edge today, open Edge"
       >
         {f ? (
           <>
             <AreaLine
-              label={`Cumulative P&L across the ${f.k} most similar mornings`}
+              label={`Running result of the ${f.k} positions opened on the most similar mornings`}
               seriesLabel="Running total"
               height={62}
-              data={(() => { let c = 0; return [...f.neighbours].sort((x, y) => x.date.localeCompare(y.date)).map((n) => ({ key: n.date, title: longDate(n.date), v: (c += n.trading.pnl), display: money(c, { sign: true }) })); })()}
+              data={(() => { let c = 0; return [...f.neighbours].sort((x, y) => x.date.localeCompare(y.date)).map((n, i) => ({ key: `${n.date}:${i}`, title: `Opened ${longDate(n.date)}`, v: (c += n.trading.pnl), display: money(c, { sign: true }) })); })()}
             />
-            <Metric value={money(Math.round(f.expectedPnl), { sign: true })} unit="avg day" size={24} />
-            <span className="mx-foot">{f.k} similar mornings · {pct(f.winRate)} of trades won</span>
+            <Metric value={money(Math.round(f.expectedPnl), { sign: true })} unit="per position" size={24} />
+            <span className="mx-foot">{f.k} positions opened on similar mornings · {pct(f.winRate)} won</span>
           </>
-        ) : <Empty icon="predict" title="Needs history">About 20 trading days with health data.</Empty>}
+        ) : <Empty icon="predict" title="Needs history">About 20 closed positions with health data from the mornings you opened them.</Empty>}
       </Widget>
 
       {/* Rules */}
       <Widget
         title="Rules"
-        badge={<Badge tone={g.state === "stop" ? "neg" : g.state === "warn" ? "neutral" : "pos"}>{g.state === "stop" ? "Stop" : g.state === "warn" ? "Careful" : "On track"}</Badge>}
+        badge={<Badge tone={g.state === "stop" ? "neg" : g.state === "warn" ? "neutral" : "pos"}>{g.state === "stop" ? "Stop" : g.state === "warn" ? "Hold off" : "On track"}</Badge>}
         onClick={() => go("#/rules")}
         label="Rules for today, open Rules"
       >
-        <div className="mx-budget">
-          <Metric value={money(g.lossLimit)} unit="loss limit" size={24} />
-          <div className="mx-budget__track" aria-label={`${pct(Math.min(1, g.used))} of today's loss limit used`}><i style={{ width: `${Math.min(100, g.used * 100)}%` }} /></div>
-          <span className="mx-foot">{g.budgetShare < 1 ? `${pct(g.budgetShare)} of your normal limit, scaled by readiness` : "Your full normal limit"}</span>
-        </div>
+        <Metric value={g.headline} size={17} />
         <ul className="mx-rules-mini">
-          {g.rules.filter((x) => x.state !== "off").slice(0, 3).map((x) => <li key={x.id}><StateIcon state={x.state} /><span>{x.detail}</span></li>)}
+          {[...g.rules].filter((x) => x.state !== "off").sort((x, y) => rank(y.state) - rank(x.state)).slice(0, 3).map((x) => <li key={x.id}><StateIcon state={x.state} /><span>{x.detail}</span></li>)}
         </ul>
       </Widget>
 
-      {/* Trade */}
+      {/* Portfolio */}
       <Widget
-        title="Trade"
-        badge={st.trades ? <Badge value={st.net}>{money(st.net, { sign: true, compact: true })}</Badge> : undefined}
-        onClick={() => go("#/journal")}
-        label="Trading, open Journal"
+        title="Portfolio"
+        badge={accounts.length ? <Badge value={month.pnl}>{money(month.pnl, { sign: true, compact: true })} · 30d</Badge> : undefined}
+        onClick={() => go("#/portfolio")}
+        label="Portfolio P&L, open Portfolio"
       >
-        {recent.length ? (
+        {accounts.length && month.rows.length > 1 ? (
           <>
-            <PnlBars label="Daily P&L, last 30 trading days" height={60} data={recent.map((d) => ({ key: d.date, title: longDate(d.date), v: d.pnl, display: money(d.pnl, { sign: true }), extra: [{ label: "trades", value: String(d.trades) }] }))} />
+            <AreaLine label="P&L over the last 30 days, all accounts" seriesLabel="P&L" height={60} zero
+              data={month.rows.map((row) => ({ key: String(row.t), title: new Date(row.t).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }), v: row.pnl, display: money(row.pnl, { sign: true }) }))} />
             <div className="halo-metrics">
-              <Metric value={pct(st.winRate)} unit="Win rate" size={21} />
-              <Metric value={Number.isFinite(st.profitFactor) ? st.profitFactor.toFixed(2) : "–"} unit="PF" size={21} />
+              <Metric value={money(portfolioValue, { compact: true })} unit="Value" size={21} />
+              <Metric value={money(openPnl, { sign: true, compact: true })} unit="Open" size={21} />
             </div>
-            <span className="mx-foot">Last {plural(recent.length, "trading day")}{a.todayTrades.length ? ` · today ${money(g.pnlToday, { sign: true })}` : ""}</span>
+            <span className="mx-foot">{st.trades ? `${plural(st.trades, "position")} closed in 30 days, ${pct(st.winRate)} won` : "No positions closed in 30 days"}</span>
           </>
-        ) : <Empty icon="book" title="No trades yet">Import a CSV from your broker or log one.</Empty>}
+        ) : <Empty icon="bars" title="No accounts yet">Add a Hyperliquid account or a wallet in Portfolio.</Empty>}
       </Widget>
 
       {/* Health */}
@@ -173,6 +171,8 @@ export function TodayScreen() {
     </div>
   );
 }
+
+const rank = (s: string) => ({ stop: 3, warn: 2, ok: 1, off: 0 } as Record<string, number>)[s] ?? 0;
 
 /** Delta badge for a trend: sign + %, tinted good/bad by what's healthy for that metric. */
 export function trendBadge(t?: TrendSummary) {

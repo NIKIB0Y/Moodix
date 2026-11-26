@@ -1,7 +1,9 @@
-node_modules
 dist
+electron/main.cjs
 *.local
 moodix-garmin.json
+node_modules
 __pycache__
-.venv
 release
+vendor
+.venv

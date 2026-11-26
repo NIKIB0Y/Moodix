@@ -3,7 +3,8 @@ import { corrP, linreg, mean, quantile, ranks, sd, spearman, welchP, addDays, da
 import { baselineAt, byDate, summarize, series, formatMetric } from "../src/core/metrics";
 import { classify, readinessFor, readinessSeries } from "../src/core/readiness";
 import { dailyTrading, tiltReport, tradeStats, overtradingDays } from "../src/core/trading";
-import { budgetShare, evaluateGuardrails } from "../src/core/guardrails";
+import { evaluateGuardrails, type RuleContext } from "../src/core/guardrails";
+import { tripDays } from "../src/core/portfolio";
 import { bestThreshold, byMood, correlations, forecastEdge, joinDays } from "../src/core/edge";
 import { generateDemo } from "../src/core/demo";
 import { buildInsights } from "../src/core/insights";
@@ -107,7 +108,7 @@ describe("readiness", () => {
 });
 
 const T = (date: string, time: string, pnl: number, qty = 1, entry = 100): Trade =>
-  ({ id: `${date}${time}`, openedAt: `${date}T${time}:00`, closedAt: `${date}T${time}:30`, symbol: "ES", side: "long", qty, entry, pnl, source: "manual" });
+  ({ id: `${date}${time}`, openedAt: `${date}T${time}:00`, closedAt: `${date}T${time}:30`, symbol: "ES", side: "long", qty, entry, pnl, source: "demo" });
 
 describe("trading", () => {
   const trades = [T("2026-11-02", "09:40", 200), T("2026-11-02", "10:30", -100), T("2026-11-02", "10:35", -150, 2), T("2026-11-03", "09:45", 300)];
@@ -135,31 +136,45 @@ describe("trading", () => {
   });
 });
 
-describe("guardrails", () => {
-  it("scales the loss budget with readiness", () => {
-    expect(budgetShare(90)).toBe(1);
-    expect(budgetShare(30)).toBe(0.4);
-    expect(budgetShare(55)).toBeCloseTo(0.7);
+describe("rules for opening and adding", () => {
+  const g = DEFAULT_SETTINGS.guardrails;
+  const base: RuleContext = { entriesToday: [], value: 10_000, drawdown: { amount: 0, pct: 0 }, exposure: { notional: 0 }, now: Date.now() };
+  const low = { score: 38, mood: "stressed" } as RuleContext["readiness"];
+  const rule = (c: RuleContext, id: string) => evaluateGuardrails(g, c).rules.find((x) => x.id === id)!;
+  it("is fine to open on a good morning", () => {
+    const r = evaluateGuardrails(g, { ...base, readiness: { score: 70, mood: "calm" } as RuleContext["readiness"], health: { date: "2026-11-26", sleepHours: 7.5, source: "demo" } });
+    expect(r.holdOff).toBe(false);
+    expect(r.headline).toMatch(/Fine to open/);
   });
-  it("stops after the loss limit and the losing streak", () => {
-    const g = { ...DEFAULT_SETTINGS.guardrails, dailyLossLimit: 300, scaleWithReadiness: false };
-    const ts = [T("2026-11-26", "09:40", -100), T("2026-11-26", "10:00", -120), T("2026-11-26", "10:20", -90)];
-    const r = evaluateGuardrails(g, undefined, undefined, ts);
-    expect(r.rules.find((x) => x.id === "loss")!.state).toBe("stop");
-    expect(r.rules.find((x) => x.id === "streak")!.state).toBe("stop");
-    expect(r.state).toBe("stop");
+  it("says hold off on a low morning, and stop once you opened anyway; closing is never flagged", () => {
+    expect(rule({ ...base, readiness: low }, "readiness").state).toBe("warn");
+    expect(rule({ ...base, readiness: low, entriesToday: [{ coin: "BTC", kind: "open", t: Date.now() }] }, "readiness").state).toBe("stop");
+    expect(rule({ ...base, health: { date: "2026-11-26", sleepHours: 5.1, source: "demo" } }, "sleep").state).toBe("warn");
+  });
+  it("watches drawdown, exposure, position size and the pause after a big loss", () => {
+    expect(rule({ ...base, drawdown: { amount: 1600, pct: 16 } }, "drawdown").state).toBe("stop");
+    expect(rule({ ...base, drawdown: { amount: 1100, pct: 11 } }, "drawdown").state).toBe("warn");
+    expect(rule({ ...base, exposure: { notional: 35_000 } }, "leverage").state).toBe("stop");
+    expect(rule({ ...base, exposure: { notional: 6_000, largest: { coin: "ETH", notional: 6_000 } } }, "size").state).toBe("stop");
+    const loss = { coin: "SOL", pnl: -700, share: 0.07, closedAt: Date.now() - 3_600_000 };
+    expect(rule({ ...base, bigLoss: loss }, "cooloff").state).toBe("warn");
+    expect(rule({ ...base, bigLoss: loss, entriesToday: [{ coin: "SOL", kind: "open", t: Date.now() }] }, "cooloff").state).toBe("stop");
   });
 });
 
 describe("demo data + edge analysis", () => {
   const demo = generateDemo("2026-11-26");
-  const joined = joinDays(demo.health, demo.trades, demo.checkins);
+  const joined = joinDays(demo.health, tripDays(demo.trips), demo.checkins);
 
   it("is deterministic and complete", () => {
     expect(demo.health).toHaveLength(180);
     expect(demo.health.at(-1)!.date).toBe("2026-11-26");
-    expect(generateDemo("2026-11-26").trades.length).toBe(demo.trades.length);
-    expect(demo.trades.length).toBeGreaterThan(300);
+    expect(generateDemo("2026-11-26").trips.length).toBe(demo.trips.length);
+    expect(demo.trips.length).toBeGreaterThan(60);
+    // a mix of short swings and long holds
+    const held = demo.trips.filter((t) => t.closedAt).map((t) => (t.closedAt! - t.openedAt) / 86_400_000);
+    expect(held.some((h) => h < 1)).toBe(true);
+    expect(held.some((h) => h > 14)).toBe(true);
   });
   it("has a readiness for nearly every day", () => {
     expect(readinessSeries(demo.health).size).toBeGreaterThan(170);
@@ -183,7 +198,7 @@ describe("demo data + edge analysis", () => {
   it("produces insights", () => {
     const ins = buildInsights({
       asOf: "2026-11-26", health: demo.health, trades: demo.trades, checkins: demo.checkins, joined,
-      tradingDays: [...dailyTrading(demo.trades).values()], readiness: readinessSeries(demo.health),
+      tradingDays: tripDays(demo.trips), readiness: readinessSeries(demo.health),
     });
     expect(ins.length).toBeGreaterThan(3);
     for (const i of ins) expect(i.title.length).toBeGreaterThan(5);
@@ -191,15 +206,26 @@ describe("demo data + edge analysis", () => {
 });
 
 import { backtestRules } from "../src/core/guardrails";
+import { toISODate } from "../src/core/stats";
 describe("rule backtest", () => {
-  it("drops trades after a stop and keeps the rest", () => {
-    const g = { ...DEFAULT_SETTINGS.guardrails, dailyLossLimit: 1000, scaleWithReadiness: false, maxConsecutiveLosses: 2, maxTradesOnRedDays: 0 };
-    const ts = [T("2026-11-02", "09:40", -100), T("2026-11-02", "10:00", -100), T("2026-11-02", "10:20", -300), T("2026-11-03", "09:40", 50)];
-    const r = backtestRules(g, ts, new Map());
-    expect(r.actual).toBe(-450);
-    expect(r.withRules).toBe(-150);
-    expect(r.tradesSkipped).toBe(1);
-    expect(r.daysStopped).toBe(1);
+  it("leaves out positions opened on hold-off mornings or during a cool-off", () => {
+    const g = DEFAULT_SETTINGS.guardrails;
+    const at = (d: number, h = 10) => new Date(2026, 10, d, h).getTime();
+    const trip = (id: string, open: number, close: number, pnl: number) => ({ id, accountId: "a", coin: "BTC", side: "long" as const, openedAt: open, closedAt: close, decisions: [], maxSize: 1, realized: pnl, fees: 0, funding: 0, pnl });
+    const trips = [
+      trip("ok", at(2), at(5), 300),
+      trip("low", at(3), at(6), -200),          // opened on a low-index morning
+      trip("big", at(7), at(8), -800),          // 8% loss → 2-day pause
+      trip("revenge", at(9), at(12), -150),     // opened the next day
+      trip("later", at(11), at(14), 100),       // after the pause
+    ];
+    const readiness = new Map([["2026-11-03", { score: 35, mood: "low" }]]) as Parameters<typeof backtestRules>[2];
+    const r = backtestRules(g, trips, readiness, new Map(), (ms) => toISODate(new Date(ms)), () => 10_000);
+    expect(r.actual).toBe(-750);
+    expect(r.skipped).toBe(2);
+    expect(r.byReason.readiness).toEqual({ n: 1, pnl: -200 });
+    expect(r.byReason.cooloff).toEqual({ n: 1, pnl: -150 });
+    expect(r.withRules).toBe(-400);
   });
 });
 

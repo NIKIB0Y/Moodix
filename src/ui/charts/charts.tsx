@@ -69,9 +69,11 @@ function roundedBar(x: number, y: number, w: number, h: number, up: boolean) {
    AreaLine — blue line with fading area (Predict widget, equity curve)
    ===================================================================== */
 export interface LinePoint { key: string; title: string; v: number; display: string }
+/** An event pinned to a point of the line (e.g. a deposit): a marker on the baseline and a tooltip row. */
+export interface LineMark { i: number; label: string; value: string; tone: "pos" | "neg" }
 
-export function AreaLine({ data, height = 60, axis = false, color = "var(--viz-line)", label, seriesLabel = "Value", zero = false }: {
-  data: LinePoint[]; height?: number; axis?: boolean; color?: string; label: string; seriesLabel?: string; zero?: boolean;
+export function AreaLine({ data, height = 60, axis = false, color = "var(--viz-line)", label, seriesLabel = "Value", zero = false, marks = [] }: {
+  data: LinePoint[]; height?: number; axis?: boolean; color?: string; label: string; seriesLabel?: string; zero?: boolean; marks?: LineMark[];
 }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hi, setHi] = useState<number | null>(null);
@@ -83,7 +85,10 @@ export function AreaLine({ data, height = 60, axis = false, color = "var(--viz-l
   const y = scale(d0, d1, plotH - 3, 4);
   const path = data.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.v).toFixed(1)}`).join(" ");
   const keys = useCrosshairKeys(data.length, setHi);
-  const tip: TipState | null = hi === null || !data[hi] ? null : { x: x(hi), y: y(data[hi].v), title: data[hi].title, rows: [{ label: seriesLabel, value: data[hi].display, color }] };
+  const tip: TipState | null = hi === null || !data[hi] ? null : { x: x(hi), y: y(data[hi].v), title: data[hi].title, rows: [
+    { label: seriesLabel, value: data[hi].display, color },
+    ...marks.filter((m) => m.i === hi).map((m) => ({ label: m.label, value: m.value, color: m.tone === "pos" ? "var(--viz-pos)" : "var(--viz-neg)", line: false })),
+  ] };
   const pick = (cx: number) => setHi(Math.max(0, Math.min(data.length - 1, Math.round(((cx - left - 2) / (w - left - 5)) * (data.length - 1)))));
   if (data.length < 2) return <div className="mx-chart mx-chart--empty" style={{ height }}>Not enough data yet</div>;
   return (
@@ -105,6 +110,9 @@ export function AreaLine({ data, height = 60, axis = false, color = "var(--viz-l
         {zero && d0 < 0 && <line x1={left} x2={w} y1={y(0)} y2={y(0)} className="mx-baseline" />}
         <path d={`${path} L${x(data.length - 1)},${plotH} L${x(0)},${plotH} Z`} fill={`url(#${gid})`} />
         <path d={path} fill="none" style={{ stroke: color }} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+        {marks.map((m, k) => (
+          <path key={k} d={`M${x(m.i) - 4},${plotH - 1} L${x(m.i)},${plotH - 8} L${x(m.i) + 4},${plotH - 1} Z`} className={`mx-linemark mx-linemark--${m.tone}`} />
+        ))}
         {axis && [0, data.length - 1].map((i) => (
           <text key={i} x={x(i)} y={height - 6} className="mx-axis" textAnchor={i === 0 ? "start" : "end"}>{data[i].title.replace(/^\w+, /, "")}</text>
         ))}

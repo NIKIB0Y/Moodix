@@ -1,130 +1,168 @@
-import type { Guardrails, HealthDay, Trade } from "./types";
+/*
+ * Rules for swing and position traders. They're about when to take on new risk, never about
+ * managing what you hold: closing or reducing a position is always fine.
+ *
+ *   readiness  hold off on opening or adding when the morning's Moodix index is low
+ *   sleep      … or when last night was short
+ *   drawdown   stop adding risk when your P&L is too far below its recent peak
+ *   leverage   total perp exposure ÷ account value
+ *   size       the largest single position as a share of account value
+ *   cool-off   after a position closes with a big loss, wait before opening again
+ */
+import type { Guardrails, HealthDay, ISODate, PositionTrip } from "./types";
 import type { Readiness } from "./readiness";
-import { clamp } from "./stats";
-import { sortTrades } from "./trading";
-import { money } from "./format";
+import { money, pct } from "./format";
 
 export type RuleState = "ok" | "warn" | "stop" | "off";
 
 export interface RuleStatus {
-  id: string;
+  id: "readiness" | "sleep" | "drawdown" | "leverage" | "size" | "cooloff";
   label: string;
   state: RuleState;
   detail: string;
 }
 
 export interface GuardrailReport {
-  /** Today's loss limit after readiness scaling. */
-  lossLimit: number;
-  /** 0–1 share of the normal limit. */
-  budgetShare: number;
-  pnlToday: number;
-  /** How much of today's loss limit has been used, 0–1+. */
-  used: number;
   rules: RuleStatus[];
   /** Overall: the worst rule state. */
   state: RuleState;
+  /** A rule says not to open or add today. */
+  holdOff: boolean;
+  /** One line for Today. */
+  headline: string;
 }
 
-/**
- * Readiness → share of your normal daily loss limit.
- * 80+ → 100%, 50 → 70%, 30 or below → 40%. Linear in between.
- */
-export function budgetShare(score: number | undefined): number {
-  if (score === undefined) return 1;
-  if (score >= 80) return 1;
-  if (score <= 30) return 0.4;
-  return clamp(0.4 + ((score - 30) / 50) * 0.6, 0.4, 1);
+export interface RuleContext {
+  readiness?: Readiness;
+  health?: HealthDay;
+  /** Opening/adding decisions made today in Edge accounts. */
+  entriesToday: { coin: string; kind: "open" | "add"; t: number }[];
+  /** Edge accounts' value now. */
+  value: number;
+  /** Drawdown of Edge accounts' P&L from its peak over the last 90 days. */
+  drawdown: { amount: number; pct: number; peakAt?: number };
+  /** Open perp exposure (notional) and the largest position. */
+  exposure: { notional: number; largest?: { coin: string; notional: number } };
+  /** The most recent losing position closed in the cool-off window, with its loss as a share of account value. */
+  bigLoss?: { coin: string; pnl: number; share: number; closedAt: number };
+  now: number;
 }
 
-export function evaluateGuardrails(g: Guardrails, readiness: Readiness | undefined, health: HealthDay | undefined, todaysTrades: Trade[]): GuardrailReport {
-  const share = g.scaleWithReadiness ? budgetShare(readiness?.score) : 1;
-  const lossLimit = Math.round(g.dailyLossLimit * share);
-  const sorted = sortTrades(todaysTrades);
-  const pnl = sorted.reduce((s, t) => s + t.pnl, 0);
-  const used = pnl < 0 ? -pnl / Math.max(lossLimit, 1) : 0;
+/** Is a morning a hold-off morning under the readiness and sleep rules? Exported for the backtest. */
+export function holdOffReason(g: Guardrails, r?: Readiness, h?: HealthDay): "readiness" | "sleep" | null {
+  if (g.minReadinessToOpen > 0 && r && r.score < g.minReadinessToOpen) return "readiness";
+  if (g.minSleepHours > 0 && h?.sleepHours !== undefined && h.sleepHours < g.minSleepHours) return "sleep";
+  return null;
+}
+
+export function evaluateGuardrails(g: Guardrails, c: RuleContext): GuardrailReport {
   const rules: RuleStatus[] = [];
+  const entries = c.entriesToday.length;
+  const acted = entries ? `You opened or added ${entries === 1 ? "once" : `${entries} times`} today (${[...new Set(c.entriesToday.map((e) => e.coin))].join(", ")}).` : "";
 
-  rules.push({
-    id: "loss",
-    label: "Daily loss limit",
-    state: used >= 1 ? "stop" : used >= 0.7 ? "warn" : "ok",
-    detail: used >= 1
-      ? `Limit of ${money(lossLimit)} reached. Done for today.`
-      : `${money(Math.max(0, lossLimit + Math.min(0, pnl)))} of ${money(lossLimit)} left${share < 1 ? ` (${Math.round(share * 100)}% of normal)` : ""}`,
-  });
-
-  if (g.maxConsecutiveLosses > 0) {
-    let run = 0;
-    for (const t of sorted) run = t.pnl < 0 ? run + 1 : t.pnl > 0 ? 0 : run;
+  if (g.minReadinessToOpen > 0) {
+    const s = c.readiness?.score;
+    const low = s !== undefined && s < g.minReadinessToOpen;
     rules.push({
-      id: "streak",
-      label: `Stop after ${g.maxConsecutiveLosses} losses in a row`,
-      state: run >= g.maxConsecutiveLosses ? "stop" : run === g.maxConsecutiveLosses - 1 && run > 0 ? "warn" : "ok",
-      detail: run ? `${run} loss${run > 1 ? "es" : ""} in a row right now` : "No losing streak",
+      id: "readiness", label: `Moodix index ${g.minReadinessToOpen}+ to open or add`,
+      state: !low ? "ok" : entries ? "stop" : "warn",
+      detail: s === undefined ? "No reading this morning" : low
+        ? `${acted || "Hold off on new positions and adds today."} Index ${Math.round(s)}, below ${g.minReadinessToOpen}. Managing and closing is fine.`
+        : `Index ${Math.round(s)}: fine to open or add.`,
     });
-  } else rules.push({ id: "streak", label: "Losing-streak stop", state: "off", detail: "Off" });
-
-  if (g.maxTradesOnRedDays > 0) {
-    const red = readiness && (readiness.mood === "stressed" || readiness.mood === "low");
-    const n = sorted.length;
-    rules.push({
-      id: "count",
-      label: `Max ${g.maxTradesOnRedDays} trades on Stressed or Low days`,
-      state: !red ? "ok" : n >= g.maxTradesOnRedDays ? "stop" : n === g.maxTradesOnRedDays - 1 ? "warn" : "ok",
-      detail: red ? `${n} of ${g.maxTradesOnRedDays} trades used` : "Doesn't apply today",
-    });
-  } else rules.push({ id: "count", label: "Trade cap on red days", state: "off", detail: "Off" });
+  } else rules.push({ id: "readiness", label: "Readiness to open", state: "off", detail: "Off" });
 
   if (g.minSleepHours > 0) {
-    const h = health?.sleepHours;
+    const h = c.health?.sleepHours;
+    const short = h !== undefined && h < g.minSleepHours;
     rules.push({
-      id: "sleep",
-      label: `Sleep at least ${g.minSleepHours} h`,
-      state: h === undefined ? "ok" : h < g.minSleepHours ? "warn" : "ok",
-      detail: h === undefined ? "No sleep data for last night" : `${h.toFixed(1)} h last night`,
+      id: "sleep", label: `Sleep ${g.minSleepHours} h+ to open or add`,
+      state: !short ? "ok" : entries ? "stop" : "warn",
+      detail: h === undefined ? "No sleep data for last night" : short
+        ? `${acted || "Hold off on new positions today."} ${h.toFixed(1)} h of sleep.`
+        : `${h.toFixed(1)} h last night.`,
     });
-  } else rules.push({ id: "sleep", label: "Sleep minimum", state: "off", detail: "Off" });
+  } else rules.push({ id: "sleep", label: "Sleep to open", state: "off", detail: "Off" });
+
+  if (g.maxDrawdownPct > 0) {
+    const d = c.drawdown;
+    const share = d.pct / g.maxDrawdownPct;
+    rules.push({
+      id: "drawdown", label: `Drawdown under ${g.maxDrawdownPct}%`,
+      state: share >= 1 ? "stop" : share >= 0.7 ? "warn" : "ok",
+      detail: d.amount < 0.005 ? "At your 90-day high." : `${money(d.amount)} (${pct(d.pct / 100, 1)}) below your 90-day high${d.peakAt ? ` of ${new Date(d.peakAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}.${share >= 1 ? " No new risk until you've reviewed." : ""}`,
+    });
+  } else rules.push({ id: "drawdown", label: "Drawdown limit", state: "off", detail: "Off" });
+
+  if (g.maxLeverage > 0) {
+    const lev = c.value > 0 ? c.exposure.notional / c.value : 0;
+    rules.push({
+      id: "leverage", label: `Exposure under ${g.maxLeverage}× account value`,
+      state: lev > g.maxLeverage ? "stop" : lev >= g.maxLeverage * 0.8 ? "warn" : "ok",
+      detail: c.exposure.notional ? `${lev.toFixed(2)}×: ${money(c.exposure.notional)} open on ${money(c.value)}.` : "No open perp positions.",
+    });
+  } else rules.push({ id: "leverage", label: "Exposure limit", state: "off", detail: "Off" });
+
+  if (g.maxPositionPct > 0) {
+    const big = c.exposure.largest;
+    const share = big && c.value > 0 ? (big.notional / c.value) * 100 : 0;
+    rules.push({
+      id: "size", label: `Largest position under ${g.maxPositionPct}% of account`,
+      state: share > g.maxPositionPct ? "stop" : share >= g.maxPositionPct * 0.8 ? "warn" : "ok",
+      detail: big ? `${big.coin}: ${Math.round(share)}% of account value.` : "No open perp positions.",
+    });
+  } else rules.push({ id: "size", label: "Position size limit", state: "off", detail: "Off" });
+
+  if (g.bigLossPct > 0 && g.coolOffDays > 0) {
+    const b = c.bigLoss;
+    const until = b ? b.closedAt + g.coolOffDays * 86_400_000 : 0;
+    const reopened = b ? c.entriesToday.some((e) => e.t > b.closedAt) : false;
+    rules.push({
+      id: "cooloff", label: `${g.coolOffDays}-day pause after a ${g.bigLossPct}%+ loss`,
+      state: !b ? "ok" : reopened ? "stop" : "warn",
+      detail: !b ? `No loss of ${g.bigLossPct}% or more in the last ${g.coolOffDays} days.`
+        : `${b.coin} closed at ${money(b.pnl, { sign: true })} (${pct(-b.share, 1)}). ${reopened ? "You've opened again since." : `Pause until ${new Date(until).toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false })}.`}`,
+    });
+  } else rules.push({ id: "cooloff", label: "Pause after a big loss", state: "off", detail: "Off" });
 
   const order: RuleState[] = ["off", "ok", "warn", "stop"];
   const state = rules.reduce<RuleState>((w, r) => (order.indexOf(r.state) > order.indexOf(w) ? r.state : w), "ok");
-  return { lossLimit, budgetShare: share, pnlToday: pnl, used, rules, state };
+  const blocking = rules.filter((r) => r.state === "warn" || r.state === "stop");
+  const holdOff = blocking.length > 0;
+  const headline = !holdOff ? "Fine to open or add today" : state === "stop" ? "Stop adding risk" : "Hold off on new positions";
+  return { rules, state, holdOff, headline };
 }
 
 export interface RuleBacktest {
+  /** Result of all closed positions with a known opening day. */
   actual: number;
+  /** Without the positions the rules would have held you back from. */
   withRules: number;
-  /** Trading days where a rule would have stopped you early. */
-  daysStopped: number;
-  tradesSkipped: number;
-  /** P&L of the trades that would have been skipped. */
+  skipped: number;
   skippedPnl: number;
+  byReason: Record<"readiness" | "sleep" | "cooloff", { n: number; pnl: number }>;
+  positions: number;
 }
 
 /**
- * Replays your journal with your rules switched on: on each day, trades after
- * a rule would have said "stop" are dropped. Uses that morning's readiness.
+ * Replays your closed positions: a position opened on a hold-off morning (low index or short sleep),
+ * or within the cool-off after a big losing close, is one the rules would have kept you out of.
+ * `valueAt` gives the account value at a time (to size "big" losses). It can't know what you'd
+ * have done instead.
  */
-export function backtestRules(g: Guardrails, trades: Trade[], readinessByDate: Map<string, Readiness>): RuleBacktest {
-  const byDay = new Map<string, Trade[]>();
-  for (const t of sortTrades(trades)) {
-    const d = (t.closedAt ?? t.openedAt).slice(0, 10);
-    (byDay.get(d) ?? byDay.set(d, []).get(d)!).push(t);
+export function backtestRules(g: Guardrails, trips: PositionTrip[], readiness: Map<ISODate, Readiness>, health: Map<ISODate, HealthDay>,
+  dayOf: (ms: number) => ISODate, valueAt: (t: number) => number): RuleBacktest {
+  const closed = trips.filter((t) => t.closedAt !== undefined && !t.partial).sort((a, b) => a.openedAt - b.openedAt);
+  const byReason = { readiness: { n: 0, pnl: 0 }, sleep: { n: 0, pnl: 0 }, cooloff: { n: 0, pnl: 0 } };
+  const bigLosses = closed.filter((t) => t.pnl < 0 && g.bigLossPct > 0 && -t.pnl >= (g.bigLossPct / 100) * Math.max(1, valueAt(t.closedAt!)));
+  let actual = 0, kept = 0, skipped = 0, skippedPnl = 0;
+  for (const t of closed) {
+    actual += t.pnl;
+    const day = dayOf(t.openedAt);
+    let reason: "readiness" | "sleep" | "cooloff" | null = holdOffReason(g, readiness.get(day), health.get(day));
+    if (!reason && g.coolOffDays > 0 && bigLosses.some((b) => b.closedAt! <= t.openedAt && t.openedAt - b.closedAt! < g.coolOffDays * 86_400_000)) reason = "cooloff";
+    if (reason) { skipped++; skippedPnl += t.pnl; byReason[reason].n++; byReason[reason].pnl += t.pnl; }
+    else kept += t.pnl;
   }
-  let actual = 0, kept = 0, daysStopped = 0, skipped = 0, skippedPnl = 0;
-  for (const [date, ts] of byDay) {
-    const r = readinessByDate.get(date);
-    const limit = g.dailyLossLimit * (g.scaleWithReadiness ? budgetShare(r?.score) : 1);
-    const red = r && (r.mood === "stressed" || r.mood === "low");
-    let pnl = 0, run = 0, n = 0, stopped = false;
-    for (const t of ts) {
-      actual += t.pnl;
-      if (stopped) { skipped++; skippedPnl += t.pnl; continue; }
-      pnl += t.pnl; kept += t.pnl; n++;
-      run = t.pnl < 0 ? run + 1 : t.pnl > 0 ? 0 : run;
-      if (pnl <= -limit || (g.maxConsecutiveLosses > 0 && run >= g.maxConsecutiveLosses) || (red && g.maxTradesOnRedDays > 0 && n >= g.maxTradesOnRedDays)) stopped = true;
-    }
-    if (stopped && ts.length > n) daysStopped++;
-  }
-  return { actual, withRules: kept, daysStopped, tradesSkipped: skipped, skippedPnl };
+  return { actual, withRules: kept, skipped, skippedPnl, byReason, positions: closed.length };
 }

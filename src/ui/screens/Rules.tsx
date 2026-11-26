@@ -1,86 +1,98 @@
 import { useMemo } from "react";
 import { useStore } from "../../store/store";
 import { useAnalytics } from "../../store/analytics";
-import { backtestRules, budgetShare } from "../../core/guardrails";
+import { backtestRules } from "../../core/guardrails";
+import { accountSeries, pointAt } from "../../core/history";
 import { MOOD_META } from "../../core/readiness";
-import { money, pct, plural } from "../../core/format";
+import { toISODate } from "../../core/stats";
+import { money, plural } from "../../core/format";
 import { Badge, StateIcon, Widget, Stat } from "../kit";
-import { Stepper, Switch } from "../controls";
-import { AreaLine } from "../charts/charts";
+import { Stepper } from "../controls";
 
 export function RulesScreen() {
-  const { settings, updateSettings, trades } = useStore();
+  const { settings, updateSettings, accounts, states } = useStore();
   const a = useAnalytics();
   const g = settings.guardrails;
   const set = (patch: Partial<typeof g>) => updateSettings({ guardrails: { ...g, ...patch } });
-  const bt = useMemo(() => backtestRules(g, trades, a.readiness), [g, trades, a.readiness]);
+  const edge = useMemo(() => accounts.filter((x) => x.inEdge), [accounts]);
+  const bt = useMemo(() => {
+    const trips = edge.flatMap((x) => states[x.id]?.trips ?? []);
+    const series = edge.map((x) => accountSeries(states[x.id]));
+    const valueAt = (t: number) => series.reduce((s, ss) => s + (pointAt(ss, t)?.v ?? 0), 0);
+    return backtestRules(g, trips, a.readiness, a.hmap, (ms) => toISODate(new Date(ms)), valueAt);
+  }, [g, edge, states, a.readiness, a.hmap]);
   const diff = bt.withRules - bt.actual;
   const r = a.todayReadiness;
-  const curve = useMemo(() => Array.from({ length: 81 }, (_, i) => {
-    const s = 20 + i;
-    return { key: String(s), title: `Index ${s}`, v: g.dailyLossLimit * (g.scaleWithReadiness ? budgetShare(s) : 1), display: money(g.dailyLossLimit * (g.scaleWithReadiness ? budgetShare(s) : 1)) };
-  }), [g.dailyLossLimit, g.scaleWithReadiness]);
+  const rep = a.guardrails;
 
   return (
     <div className="mx-stack">
       <header className="mx-intro">
-        <h2 className="halo-display">Rules you set, sized by your body.</h2>
-        <p>Moodix doesn't trade and doesn't tell you what to trade. It keeps score of the rules you choose here, and scales your loss limit with how ready you are.</p>
+        <h2 className="halo-display">When to take on new risk.</h2>
+        <p>Moodix doesn't trade and doesn't tell you what to trade. These rules are about opening and adding to positions: hold off when you're not at your best, and step back after a drawdown or a big loss. Managing, reducing and closing what you hold is always fine.</p>
       </header>
 
       <div className="mx-grid mx-grid--2">
-        <Widget white title="Today" badge={<Badge tone={a.guardrails.state === "stop" ? "neg" : a.guardrails.state === "warn" ? "neutral" : "pos"}>{a.guardrails.state === "stop" ? "Stop for today" : a.guardrails.state === "warn" ? "Careful" : "On track"}</Badge>}>
+        <Widget white title="Today" badge={<Badge tone={rep.state === "stop" ? "neg" : rep.state === "warn" ? "neutral" : "pos"}>{rep.headline}</Badge>}>
           <ul className="halo-rows mx-rulelist">
-            {a.guardrails.rules.map((x) => (
+            {rep.rules.map((x) => (
               <li key={x.id} className={`is-${x.state}`}>
                 <StateIcon state={x.state} />
                 <span className="grow"><b>{x.label}</b><small>{x.detail}</small></span>
               </li>
             ))}
           </ul>
-          {r && <span className="mx-foot">Morning: {MOOD_META[r.mood].label}, index {Math.round(r.score)}.</span>}
+          {r && <span className="mx-foot">This morning: {MOOD_META[r.mood].label}, index {Math.round(r.score)}.{edge.length ? ` Exposure and drawdown use ${edge.map((x) => x.label).join(", ")}.` : " Mark an account \"Count toward Edge and Rules\" for exposure and drawdown."}</span>}
         </Widget>
 
-        <Widget title="On your history" badge={<Badge value={diff}>{money(diff, { sign: true })}</Badge>}>
-          <p className="mx-lead">If these rules had been on for every day in your journal:</p>
-          <div className="mx-stats">
-            <Stat label="Actual" value={money(bt.actual, { sign: true })} />
-            <Stat label="With rules" value={money(bt.withRules, { sign: true })} />
-            <Stat label="Days cut short" value={bt.daysStopped} />
-            <Stat label="Trades skipped" value={bt.tradesSkipped} delta={<span className="mx-foot">they made {money(bt.skippedPnl, { sign: true })}</span>} />
-          </div>
-          <span className="mx-foot">A replay of your own trades: after a rule says stop, the rest of that day's trades are left out. It can't know what you'd have done instead.</span>
+        <Widget title="On your history" badge={bt.positions ? <Badge value={diff}>{money(diff, { sign: true })}</Badge> : undefined}>
+          {bt.positions ? (
+            <>
+              <p className="mx-lead">Of your {plural(bt.positions, "closed position")}, these rules would have kept you out of {bt.skipped}:</p>
+              <div className="mx-stats">
+                <Stat label="Actual" value={money(bt.actual, { sign: true })} />
+                <Stat label="With rules" value={money(bt.withRules, { sign: true })} />
+                <Stat label="Low-index mornings" value={bt.byReason.readiness.n} delta={<span className="mx-foot">{money(bt.byReason.readiness.pnl, { sign: true })}</span>} />
+                <Stat label="Short nights" value={bt.byReason.sleep.n} delta={<span className="mx-foot">{money(bt.byReason.sleep.pnl, { sign: true })}</span>} />
+                <Stat label="During a cool-off" value={bt.byReason.cooloff.n} delta={<span className="mx-foot">{money(bt.byReason.cooloff.pnl, { sign: true })}</span>} />
+              </div>
+              <span className="mx-foot">A replay of your own positions, judged by the morning you opened them. Results include fees and funding. It can't know what you'd have done instead.</span>
+            </>
+          ) : <p className="mx-lead">No closed positions with a known opening day yet in accounts marked "Count toward Edge and Rules".</p>}
         </Widget>
       </div>
 
       <Widget title="Your rules">
         <ul className="halo-rows mx-settings">
           <li>
-            <span className="grow"><b>Daily loss limit</b><small>The most you're willing to lose on a normal day</small></span>
-            <Stepper label="daily loss limit" value={g.dailyLossLimit} step={50} min={50} max={100000} onChange={(v) => set({ dailyLossLimit: v })} format={(v) => money(v)} />
+            <span className="grow"><b>Readiness to open or add</b><small>Hold off on new positions and adds when the morning's Moodix index is below this</small></span>
+            <Stepper label="minimum Moodix index" value={g.minReadinessToOpen} step={5} min={0} max={90} onChange={(v) => set({ minReadinessToOpen: v })} format={(v) => (v ? String(v) : "Off")} />
           </li>
           <li>
-            <span className="grow"><b>Scale with readiness</b><small>Full limit at index 80+, down to 40% at 30 or below</small></span>
-            <Switch label="Scale loss limit with readiness" checked={g.scaleWithReadiness} onChange={(v) => set({ scaleWithReadiness: v })} />
+            <span className="grow"><b>Sleep to open or add</b><small>Hold off after a night shorter than this</small></span>
+            <Stepper label="minimum sleep" value={g.minSleepHours} min={0} max={9} step={0.5} onChange={(v) => set({ minSleepHours: v })} format={(v) => (v ? `${v} h` : "Off")} />
           </li>
           <li>
-            <span className="grow"><b>Losing streak stop</b><small>Done for the day after this many losses in a row (0 = off)</small></span>
-            <Stepper label="losing streak stop" value={g.maxConsecutiveLosses} min={0} max={10} onChange={(v) => set({ maxConsecutiveLosses: v })} format={(v) => (v ? String(v) : "Off")} />
+            <span className="grow"><b>Drawdown limit</b><small>No new risk when P&L is this far below its 90-day high (share of account value; withdrawals don't count)</small></span>
+            <Stepper label="drawdown limit" value={g.maxDrawdownPct} min={0} max={60} step={1} onChange={(v) => set({ maxDrawdownPct: v })} format={(v) => (v ? `${v}%` : "Off")} />
           </li>
           <li>
-            <span className="grow"><b>Trade cap on red days</b><small>Max trades when you wake up Stressed or Low (0 = off)</small></span>
-            <Stepper label="trade cap on red days" value={g.maxTradesOnRedDays} min={0} max={20} onChange={(v) => set({ maxTradesOnRedDays: v })} format={(v) => (v ? String(v) : "Off")} />
+            <span className="grow"><b>Exposure limit</b><small>Total size of open perp positions as a multiple of account value</small></span>
+            <Stepper label="exposure limit" value={g.maxLeverage} min={0} max={20} step={0.5} onChange={(v) => set({ maxLeverage: v })} format={(v) => (v ? `${v}×` : "Off")} />
           </li>
           <li>
-            <span className="grow"><b>Sleep minimum</b><small>Warn when last night was shorter (0 = off)</small></span>
-            <Stepper label="sleep minimum" value={g.minSleepHours} min={0} max={9} step={0.5} onChange={(v) => set({ minSleepHours: v })} format={(v) => (v ? `${v} h` : "Off")} />
+            <span className="grow"><b>Largest position</b><small>One position's size as a share of account value</small></span>
+            <Stepper label="largest position" value={g.maxPositionPct} min={0} max={300} step={5} onChange={(v) => set({ maxPositionPct: v })} format={(v) => (v ? `${v}%` : "Off")} />
+          </li>
+          <li>
+            <span className="grow"><b>Big loss</b><small>A closed position that lost at least this share of account value starts a pause</small></span>
+            <Stepper label="big loss" value={g.bigLossPct} min={0} max={50} step={1} onChange={(v) => set({ bigLossPct: v })} format={(v) => (v ? `${v}%` : "Off")} />
+          </li>
+          <li>
+            <span className="grow"><b>Pause after a big loss</b><small>Days without opening new positions after one</small></span>
+            <Stepper label="pause after a big loss" value={g.coolOffDays} min={0} max={14} step={1} onChange={(v) => set({ coolOffDays: v })} format={(v) => (v ? plural(v, "day") : "Off")} />
           </li>
         </ul>
-      </Widget>
-
-      <Widget title="Loss limit by readiness" badge={r ? <span className="mx-foot">today: {money(a.guardrails.lossLimit)} ({pct(a.guardrails.budgetShare)})</span> : undefined}>
-        <AreaLine data={curve} height={150} axis label="Daily loss limit at each Moodix index from 20 to 100" seriesLabel="Loss limit" />
-        <span className="mx-foot">Across {plural(a.readiness.size, "morning")}, your index averaged {a.readiness.size ? Math.round([...a.readiness.values()].reduce((s, x) => s + x.score, 0) / a.readiness.size) : "–"}.</span>
       </Widget>
     </div>
   );

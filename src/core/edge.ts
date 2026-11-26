@@ -12,10 +12,12 @@ export interface JoinedDay {
   readiness?: Readiness;
 }
 
-export function joinDays(health: HealthDay[], trades: Trade[], checkins: CheckIn[] = []): JoinedDay[] {
+/** Joins trading days with that morning's health. Pass TradingDay[] (from accounts) or raw trades. */
+export function joinDays(health: HealthDay[], days: TradingDay[] | Trade[], checkins: CheckIn[] = []): JoinedDay[] {
   const hmap = byDate(health);
   const rmap = readinessSeries(health, checkins);
-  return [...dailyTrading(trades).values()]
+  const tdays = days.length && "openedAt" in days[0] ? [...dailyTrading(days as Trade[]).values()] : (days as TradingDay[]);
+  return [...tdays]
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((t) => ({ date: t.date, trading: t, health: hmap.get(t.date), readiness: rmap.get(t.date) }));
 }

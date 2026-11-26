@@ -9,6 +9,7 @@ import { Badge, Empty, Metric, MoodDot, Stat, Widget } from "../kit";
 import { GlassButton } from "../controls";
 import { DivergingRows, Scatter } from "../charts/charts";
 import { ChartFrame } from "../charts/base";
+import { mean } from "../../core/stats";
 import { Moments } from "./Moments";
 
 export function EdgeScreen() {
@@ -21,70 +22,71 @@ export function EdgeScreen() {
   const cors = useMemo(() => correlations(history, health), [history, health]);
   const sleepCut = useMemo(() => bestThreshold(history, "sleepHours", "Sleep"), [history]);
   const f = a.forecast;
+  const edgeNames = useStore().accounts.filter((x) => x.inEdge).map((x) => x.label).join(", ");
 
   if (history.length < 10) {
     return (
       <Empty icon="predict" title="Edge needs overlapping data">
-        Moodix compares each trading day with that morning's body state. It needs trades and Garmin data covering the same dates, ideally 30 trading days or more. Right now there {history.length === 1 ? "is 1 day" : `are ${history.length} days`}.
+        Edge judges each position you closed by your body state on the morning you opened it. It needs an account marked "Count toward Edge and Rules", closed positions, and Garmin data from the days you opened them: ideally 30 positions or more. Right now there {history.length === 1 ? "is 1" : `are ${history.length}`}.
       </Empty>
     );
   }
 
-  const scatter = history.filter((j) => j.readiness).map((j) => ({
-    key: j.date, x: Math.round(j.readiness!.score), y: j.trading.pnl, title: longDate(j.date),
+  const scatter = history.filter((j) => j.readiness).map((j, i) => ({
+    key: `${j.date}:${j.trading.position?.id ?? i}`, x: Math.round(j.readiness!.score), y: j.trading.pnl, title: `Opened ${longDate(j.date)}`,
     rows: [
-      { label: "P&L", value: money(j.trading.pnl, { sign: true }), color: j.trading.pnl >= 0 ? "var(--viz-pos)" : "var(--viz-neg)", line: false },
+      { label: "Result", value: money(j.trading.pnl, { sign: true }), color: j.trading.pnl >= 0 ? "var(--viz-pos)" : "var(--viz-neg)", line: false },
       { label: "Moodix index", value: `${Math.round(j.readiness!.score)} · ${MOOD_META[j.readiness!.mood].label}` },
-      { label: "trades", value: String(j.trading.trades) },
+      { label: "position", value: positionLabel(j.trading.position) },
     ],
   }));
+  const avgHold = f ? mean(f.neighbours.map((j) => j.trading.position?.heldDays ?? 0)) : 0;
 
   const maxMood = Math.max(...moods.map((m) => Math.abs(m.avgPnl)));
 
   return (
     <div className="mx-stack">
       <header className="mx-intro">
-        <h2 className="halo-display">Your body, your P&L.</h2>
-        <p>Every trading day matched with the morning before it, across {plural(history.length, "day")}. These are patterns in your own history, not market forecasts, and a pattern is not proof of cause.</p>
+        <h2 className="halo-display">Your body, your decisions.</h2>
+        <p>Every position you closed, matched with your body state on the morning you opened it and judged by how it ended, fees and funding included: {plural(history.length, "position")} from {edgeNames || "your Edge accounts"}. These are patterns in your own history, not market forecasts, and a pattern is not proof of cause.</p>
       </header>
 
       <div className="mx-grid mx-grid--edge">
-        <Widget white title="Today's edge" className="mx-forecast" badge={f && <Badge tone={f.signal === "positive" ? "pos" : f.signal === "negative" ? "neg" : "neutral"}>{f.signal === "positive" ? "Above your average" : f.signal === "negative" ? "Below your average" : "Close to your average"}</Badge>}>
+        <Widget white title="Opening a position today" className="mx-forecast" badge={f && <Badge tone={f.signal === "positive" ? "pos" : f.signal === "negative" ? "neg" : "neutral"}>{f.signal === "positive" ? "Above your average" : f.signal === "negative" ? "Below your average" : "Close to your average"}</Badge>}>
           {f ? (
             <>
-              <p className="mx-lead">On the {f.k} past mornings that looked most like {a.isToday ? "today" : "your latest day"}, you made</p>
-              <Metric value={money(f.expectedPnl, { sign: true })} unit="a day" size={40} strong />
-              <span className="mx-foot">± {money(f.se)} standard error · your all-days average is {money(f.baselinePnl, { sign: true })}</span>
+              <p className="mx-lead">The {f.k} positions you opened on mornings most like {a.isToday ? "today" : "your latest day"} ended at</p>
+              <Metric value={money(f.expectedPnl, { sign: true })} unit="per position" size={40} strong />
+              <span className="mx-foot">± {money(f.se)} standard error · across all your positions: {money(f.baselinePnl, { sign: true })}</span>
               <div className="mx-stats">
-                <Stat label="Trades won" value={pct(f.winRate)} />
-                <Stat label="Green days" value={pct(f.greenDays)} />
-                <Stat label="Trades a day" value={f.tradesPerDay.toFixed(1)} />
+                <Stat label="Won" value={pct(f.winRate)} />
+                <Stat label="Average hold" value={`${avgHold < 1 ? (avgHold * 24).toFixed(0) + " h" : avgHold.toFixed(1) + " d"}`} />
               </div>
               <span className="mx-foot">Matched on {f.features.map((x) => ({ hrv: "HRV", rhr: "resting HR", sleepScore: "sleep score", sleepHours: "sleep", stress: "stress", bodyBattery: "Body Battery" } as Record<string, string>)[x] ?? x).join(", ")} and the Moodix index.</span>
             </>
-          ) : <Empty title="No reading today">Needs today's Garmin data and 20 or more past trading days.</Empty>}
+          ) : <Empty title="No reading today">Needs today's Garmin data and 20 or more closed positions with body data from their opening day.</Empty>}
         </Widget>
 
-        <Widget title="Readiness and P&L" className="mx-scatter" action={<GlassButton small icon="table" label={table ? "Show chart" : "Show as table"} onClick={() => setTable((v) => !v)} />}>
-          <ChartFrame showTable={table} caption="Moodix index and P&L per trading day" table={{ head: ["Date", "Index", "P&L", "Trades"], rows: [...scatter].reverse().map((s) => [s.title, s.x, money(s.y, { sign: true }), s.rows[2].value]) }}>
-            <Scatter data={scatter} height={300} xLabel="Moodix index that morning" yLabel="Day P&L" label="Each dot is a trading day: morning readiness against that day's P&L, with a fitted line." yFmt={(v) => money(v, { compact: true })} />
+        <Widget title="Readiness and results" className="mx-scatter" action={<GlassButton small icon="table" label={table ? "Show chart" : "Show as table"} onClick={() => setTable((v) => !v)} />}>
+          <ChartFrame showTable={table} caption="Moodix index on the opening morning and each position's result" table={{ head: ["Opened", "Index", "Result", "Position"], rows: [...scatter].reverse().map((s) => [s.title.replace(/^Opened /, ""), s.x, money(s.y, { sign: true }), s.rows[2].value]) }}>
+            <Scatter data={scatter} height={300} xLabel="Moodix index the morning you opened it" yLabel="Position result" label="Each dot is a closed position: readiness on the morning you opened it against how it ended, with a fitted line." yFmt={(v) => money(v, { compact: true })} />
           </ChartFrame>
           {(() => { const c = cors.find((x) => x.feature === "readiness"); return c ? <span className="mx-foot">Rank correlation ρ {signed(c.rho, 2)} · {significance(c.p)}</span> : null; })()}
         </Widget>
       </div>
 
       <div className="mx-grid mx-grid--2">
-        <Widget title="By morning mood" badge={<span className="mx-foot">avg P&L per day</span>}>
-          <DivergingRows label="Average daily P&L by morning mood" max={maxMood} rows={moods.map((m) => ({
+        <Widget title="By mood when you opened" badge={<span className="mx-foot">avg result per position</span>}>
+          <DivergingRows label="Average position result by the mood on the morning it was opened" max={maxMood} rows={moods.map((m) => ({
             key: m.mood,
             label: <><MoodDot mood={m.mood} />{MOOD_META[m.mood].label}</>,
             v: m.avgPnl,
             display: money(m.avgPnl, { sign: true }),
-            sub: `${pct(m.winRate)} won · ${m.n}d`,
-            title: `${MOOD_META[m.mood].label}: ${money(m.avgPnl, { sign: true })} a day on average, ${pct(m.winRate)} of trades won, ${m.tradesPerDay.toFixed(1)} trades a day, ${m.n} days`,
+            sub: `${pct(m.winRate)} won · ${m.n}`,
+            title: `${MOOD_META[m.mood].label} mornings: ${money(m.avgPnl, { sign: true })} per position on average, ${pct(m.winRate)} won, ${plural(m.n, "position")}`,
             muted: m.n < 5,
           }))} />
-          {moods.some((m) => m.n < 5) && <span className="mx-foot">Faded rows have fewer than 5 days: too few to trust.</span>}
+          {moods.some((m) => m.n < 5) && <span className="mx-foot">Faded rows have fewer than 5 positions: too few to trust.</span>}
         </Widget>
 
         <Widget title="By readiness third" badge={<span className="mx-foot">your own low / mid / high</span>}>
@@ -93,25 +95,25 @@ export function EdgeScreen() {
               <div key={t.key} className="mx-third">
                 <span className="mx-stat__label">{t.label}</span>
                 <span className={`mx-third__value ${t.avgPnl >= 0 ? "pos" : "neg"}`}>{money(t.avgPnl, { sign: true })}</span>
-                <span className="mx-foot">{pct(t.winRate)} of trades won</span>
-                <span className="mx-foot">{pct(t.greenDays)} green days · {t.n} days</span>
+                <span className="mx-foot">{pct(t.winRate)} won</span>
+                <span className="mx-foot">{plural(t.n, "position")}</span>
               </div>
             ))}
           </div>
           {sleepCut && (
             <div className="mx-callout">
               <b>Sleep line: {formatMetric("sleepHours", sleepCut.cut)}</b>
-              <span>Below it you average {money(sleepCut.below.avgPnl, { sign: true })} a day ({sleepCut.below.n} days). Above it, {money(sleepCut.above.avgPnl, { sign: true })} ({sleepCut.above.n} days). {significance(sleepCut.p)}.</span>
+              <span>Positions opened after less sleep averaged {money(sleepCut.below.avgPnl, { sign: true })} ({sleepCut.below.n}). After more, {money(sleepCut.above.avgPnl, { sign: true })} ({sleepCut.above.n}). {significance(sleepCut.p)}.</span>
             </div>
           )}
         </Widget>
       </div>
 
-      <Widget title="What moves your P&L" badge={<span className="mx-foot">Spearman ρ with daily P&L</span>}>
-        <DivergingRows label="Correlation of each body signal with daily P&L" max={Math.max(0.3, ...cors.map((c) => Math.abs(c.rho)))} rows={cors.map((c) => ({
-          key: c.feature, label: c.label, v: c.rho, display: signed(c.rho, 2), sub: `${significance(c.p)} · ${c.n}d`, muted: c.p >= 0.1,
+      <Widget title="What goes with better decisions" badge={<span className="mx-foot">Spearman ρ with position result</span>}>
+        <DivergingRows label="Correlation of each body signal on the opening morning with the position's result" max={Math.max(0.3, ...cors.map((c) => Math.abs(c.rho)))} rows={cors.map((c) => ({
+          key: c.feature, label: c.label, v: c.rho, display: signed(c.rho, 2), sub: `${significance(c.p)} · ${c.n}`, muted: c.p >= 0.1,
         }))} />
-        <span className="mx-foot">Right of centre: higher values come with better days. "Likely real" means p &lt; 0.05. With many signals, expect one to look real by chance.</span>
+        <span className="mx-foot">Right of centre: higher values on the morning you opened came with better results. "Likely real" means p &lt; 0.05. With many signals, expect one to look real by chance.</span>
       </Widget>
 
       <div>
@@ -120,6 +122,12 @@ export function EdgeScreen() {
       </div>
     </div>
   );
+}
+
+function positionLabel(p?: { coin: string; side: string; heldDays: number; decisions: number }) {
+  if (!p) return "";
+  const held = p.heldDays < 1 ? `${Math.max(1, Math.round(p.heldDays * 24))} h` : `${p.heldDays.toFixed(1)} d`;
+  return `${p.coin} ${p.side}, held ${held}`;
 }
 
 function significance(p: number) {

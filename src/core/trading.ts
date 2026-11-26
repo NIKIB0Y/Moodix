@@ -14,6 +14,8 @@ export interface TradingDay {
   /** Longest run of consecutive losing trades within the day. */
   maxLossStreak: number;
   planBreaks: number;
+  /** Set when this record is one position (decision-based Edge) rather than a whole day. */
+  position?: { id: string; coin: string; side: "long" | "short"; heldDays: number; decisions: number };
 }
 
 export function sortTrades(trades: Trade[]): Trade[] {
@@ -39,7 +41,6 @@ export function dailyTrading(trades: Trade[]): Map<ISODate, TradingDay> {
       streak.set(d, s);
       day.maxLossStreak = Math.max(day.maxLossStreak, s);
     }
-    if (t.followedPlan === false) day.planBreaks++;
   }
   return out;
 }
@@ -109,7 +110,7 @@ export interface TiltReport {
   /** Median minutes until the next trade after a loss / after a win. */
   gapAfterLoss: number;
   gapAfterWin: number;
-  /** Trades opened within 10 min of a loss at ≥ 1.3× the previous size. */
+  /** Positions opened within 48 h of a losing close at ≥ 1.3× your usual size for that market. */
   revengeTrades: Trade[];
   revengePnl: number;
   /** Win rate of trades taken straight after a loss vs after a win. */
@@ -128,14 +129,18 @@ export function tiltReport(trades: Trade[]): TiltReport {
   const afterLoss: Trade[] = [], afterWin: Trade[] = [];
   const sizeL: number[] = [], sizeW: number[] = [], gapL: number[] = [], gapW: number[] = [];
   const revenge: Trade[] = [];
-  for (let i = 1; i < sorted.length; i++) {
-    const prev = sorted[i - 1], cur = sorted[i];
-    if (tradeDate(prev) !== tradeDate(cur)) continue;
-    const vsPrev = notional(cur) / Math.max(notional(prev), 1e-9);
-    const gap = minutesBetween(prev.closedAt ?? prev.openedAt, cur.openedAt);
+  // Each position against the last one you closed before opening it (within a week): positions
+  // overlap for swing traders, so "after a loss" means after the most recent losing close.
+  const byClose = sorted.filter((t) => t.closedAt).sort((a, b) => a.closedAt!.localeCompare(b.closedAt!));
+  for (const cur of sorted) {
+    let prev: Trade | undefined;
+    for (const t of byClose) { if (t.closedAt! <= cur.openedAt && t !== cur) prev = t; else if (t.closedAt! > cur.openedAt) break; }
+    if (!prev) continue;
+    const gap = minutesBetween(prev.closedAt!, cur.openedAt);
+    if (gap > 7 * 24 * 60) continue;
     if (prev.pnl < 0) {
       afterLoss.push(cur); sizeL.push(relSize(cur)); gapL.push(gap);
-      if (gap <= 10 && vsPrev >= 1.3) revenge.push(cur);
+      if (gap <= 48 * 60 && relSize(cur) >= 1.3) revenge.push(cur);
     } else if (prev.pnl > 0) {
       afterWin.push(cur); sizeW.push(relSize(cur)); gapW.push(gap);
     }

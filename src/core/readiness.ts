@@ -21,11 +21,11 @@ export interface Readiness {
 }
 
 export const MOOD_META: Record<Mood, { label: string; orb: "blue" | "green" | "orange" | "red" | "purple"; line: string; trading: string }> = {
-  calm: { label: "Calm", orb: "blue", line: "Recovered and settled.", trading: "Your clearest state. Trade your plan." },
-  balanced: { label: "Balanced", orb: "green", line: "Steady, nothing stands out.", trading: "A normal day. Normal size." },
-  energised: { label: "Energised", orb: "orange", line: "Charged up, a little wired.", trading: "Watch for overtrading and oversizing." },
-  stressed: { label: "Stressed", orb: "red", line: "Load is high, recovery is behind.", trading: "Smaller size, fewer trades, hard stops." },
-  low: { label: "Low", orb: "purple", line: "Tired. Recovery is lagging.", trading: "Consider sitting out or paper trading." },
+  calm: { label: "Calm", orb: "blue", line: "Recovered and settled.", trading: "Your clearest state: a good morning for decisions." },
+  balanced: { label: "Balanced", orb: "green", line: "Steady, nothing stands out.", trading: "A normal morning. Act on your plan, not on impulse." },
+  energised: { label: "Energised", orb: "orange", line: "Charged up, a little wired.", trading: "Watch for chasing moves and sizing up." },
+  stressed: { label: "Stressed", orb: "red", line: "Load is high, recovery is behind.", trading: "Manage what you hold. New positions can wait." },
+  low: { label: "Low", orb: "purple", line: "Tired. Recovery is lagging.", trading: "Review, don't act. Decisions can wait a day." },
 };
 
 export const MOOD_ORDER: Mood[] = ["calm", "balanced", "energised", "stressed", "low"];

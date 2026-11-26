@@ -1,8 +1,9 @@
-/* npm run app: starts Vite, then Electron pointed at it. */
+/* npm run app: bundles the main process, starts Vite, then Electron pointed at it. */
 import { createServer } from "vite";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import electron from "electron";
 
+execFileSync(process.execPath, ["tools/build-main.mjs"], { stdio: "inherit" });
 const server = await createServer({ configFile: new URL("../vite.config.ts", import.meta.url).pathname });
 await server.listen();
 const url = server.resolvedUrls.local[0];

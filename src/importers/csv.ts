@@ -1,4 +1,4 @@
-import type { HealthDay, Side, Trade } from "../core/types";
+import type { HealthDay } from "../core/types";
 
 /* ---------- CSV parsing ---------- */
 
@@ -138,87 +138,7 @@ function localIso(t: Date) {
   return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}`;
 }
 
-/* ---------- column mapping ---------- */
-
-export type TradeField = "openedAt" | "closedAt" | "symbol" | "side" | "qty" | "entry" | "exit" | "pnl" | "fees";
-export type TradeMapping = Partial<Record<TradeField, number>>;
-
 const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9&]/g, "");
-
-const TRADE_SYNONYMS: Record<TradeField, string[]> = {
-  openedAt: ["opentime", "opendate", "entrytime", "entrydate", "opened", "boughttimestamp", "datetime", "date", "time", "tradedate", "executiontime", "filltime", "timestamp", "buytime", "datum", "zeit"],
-  closedAt: ["closetime", "closedate", "exittime", "exitdate", "closed", "soldtimestamp", "selltime"],
-  symbol: ["symbol", "ticker", "instrument", "contract", "market", "asset", "underlying", "security", "pair", "wertpapier"],
-  side: ["side", "direction", "action", "buysell", "type", "longshort", "position", "richtung"],
-  qty: ["qty", "quantity", "size", "contracts", "shares", "units", "lots", "volume", "amount", "anzahl", "menge", "stuck"],
-  entry: ["entryprice", "openprice", "avgentry", "buyprice", "price", "avgprice", "fillprice", "entry", "kurs", "einstieg"],
-  exit: ["exitprice", "closeprice", "avgexit", "sellprice", "exit", "ausstieg"],
-  pnl: ["netpnl", "netp&l", "realizedpnl", "realizedp&l", "pnl", "p&l", "profit", "profitloss", "netprofit", "realized", "gain", "gainloss", "result", "net", "gewinn", "ergebnis", "gv"],
-  fees: ["fees", "fee", "commission", "commissions", "comm", "gebuhren", "gebuhr", "provision"],
-};
-
-export function guessTradeMapping(header: string[]): TradeMapping {
-  const h = header.map(norm);
-  const used = new Set<number>();
-  const map: TradeMapping = {};
-  // most specific fields first so "price" doesn't steal "exit price"
-  const order: TradeField[] = ["closedAt", "openedAt", "exit", "entry", "pnl", "fees", "symbol", "side", "qty"];
-  for (const f of order) {
-    for (const syn of TRADE_SYNONYMS[f]) {
-      const i = h.findIndex((x, idx) => !used.has(idx) && (x === syn || (syn.length > 4 && x.includes(syn))));
-      if (i >= 0) { map[f] = i; used.add(i); break; }
-    }
-  }
-  return map;
-}
-
-export function parseSide(raw: string | undefined, qty?: number): Side {
-  const s = (raw ?? "").toLowerCase();
-  if (/sell|short|^s$|verkauf|sld/.test(s)) return "short";
-  if (/buy|long|^b$|kauf|bot/.test(s)) return "long";
-  return qty !== undefined && qty < 0 ? "short" : "long";
-}
-
-const MULT: Record<string, number> = { ES: 50, MES: 5, NQ: 20, MNQ: 2, YM: 5, MYM: 0.5, RTY: 50, M2K: 5, CL: 1000, MCL: 100, GC: 100, MGC: 10, SI: 5000, ZB: 1000, ZN: 1000, "6E": 125000 };
-export function multiplierFor(symbol: string): number {
-  const root = symbol.toUpperCase().replace(/[FGHJKMNQUVXZ]\d{1,2}$/, "").replace(/\s.*$/, "");
-  return MULT[root] ?? 1;
-}
-
-export interface TradeImport { trades: Trade[]; skipped: { row: number; reason: string }[] }
-
-export function rowsToTrades(rows: string[][], map: TradeMapping, hasHeader = true): TradeImport {
-  const body = hasHeader ? rows.slice(1) : rows;
-  const dateCol = map.openedAt ?? map.closedAt;
-  const order = detectDateOrder(body.slice(0, 200).map((r) => r[dateCol ?? 0] ?? ""));
-  const trades: Trade[] = [];
-  const skipped: TradeImport["skipped"] = [];
-  body.forEach((r, i) => {
-    const cell = (f: TradeField) => (map[f] !== undefined ? r[map[f]!] : undefined);
-    const openedAt = parseDateTime(cell("openedAt"), order) ?? parseDateTime(cell("closedAt"), order);
-    if (!openedAt) return skipped.push({ row: i + 1, reason: "no readable date" });
-    const qtyRaw = parseNumber(cell("qty"));
-    const side = parseSide(cell("side"), qtyRaw);
-    const qty = Math.abs(qtyRaw ?? 1);
-    const entry = parseNumber(cell("entry")), exit = parseNumber(cell("exit"));
-    const fees = parseNumber(cell("fees"));
-    const symbol = (cell("symbol") || "—").toUpperCase();
-    let pnl = parseNumber(cell("pnl"));
-    if (pnl === undefined && entry !== undefined && exit !== undefined) {
-      pnl = (exit - entry) * qty * multiplierFor(symbol) * (side === "long" ? 1 : -1) - Math.abs(fees ?? 0);
-    }
-    if (pnl === undefined) return skipped.push({ row: i + 1, reason: "no P&L, and no entry and exit price to work it out" });
-    trades.push({
-      id: `csv-${hash(r.join("|"))}`,
-      openedAt,
-      closedAt: parseDateTime(cell("closedAt"), order),
-      symbol, side, qty, entry, exit, pnl: Math.round(pnl * 100) / 100,
-      fees: fees !== undefined ? Math.abs(fees) : undefined,
-      source: "csv",
-    });
-  });
-  return { trades, skipped };
-}
 
 /* ---------- health CSV (Garmin Connect report exports and hand-made sheets) ---------- */
 
@@ -268,21 +188,4 @@ export function rowsToHealth(rows: string[][]): HealthDay[] {
     if (Object.keys(day).length > 2) out.push(day);
   }
   return out;
-}
-
-/** Decides whether a CSV looks like trades or like daily health data. */
-export function sniffCSV(rows: string[][]): "trades" | "health" | "unknown" {
-  if (!rows.length) return "unknown";
-  const h = rows[0].map(norm).join(" ");
-  const healthHits = ["sleep", "hrv", "resting", "stress", "bodybattery", "steps"].filter((k) => h.includes(k)).length;
-  const tradeHits = ["symbol", "pnl", "p&l", "profit", "qty", "quantity", "side", "price", "contract", "instrument"].filter((k) => h.includes(k)).length;
-  if (healthHits >= 1 && healthHits >= tradeHits) return "health";
-  if (tradeHits >= 2) return "trades";
-  return "unknown";
-}
-
-function hash(s: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return (h >>> 0).toString(36);
 }

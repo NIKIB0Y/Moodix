@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { zipSync, strToU8 } from "fflate";
-import { detectDateOrder, detectDelimiter, guessTradeMapping, parseCSV, parseDateTime, parseDurationHours, parseNumber, rowsToHealth, rowsToTrades, sniffCSV } from "../src/importers/csv";
+import { detectDateOrder, detectDelimiter, parseCSV, parseDateTime, parseDurationHours, parseNumber, rowsToHealth } from "../src/importers/csv";
 import { finish, newAccumulator, readGarminJSON, readGarminZip } from "../src/importers/garmin";
 import { mergeHealth } from "../src/importers";
 
@@ -40,45 +40,13 @@ describe("csv parsing", () => {
   });
 });
 
-describe("trade import", () => {
-  it("maps a typical broker export", () => {
-    const rows = parseCSV("Symbol,Side,Qty,Entry Price,Exit Price,Entry Time,Exit Time,Net P&L,Commission\nES,Buy,2,6000,6004,2026-11-03 09:35,2026-11-03 09:50,396.5,3.5\nNQ,Sell,1,21000,21010,2026-11-03 10:00,2026-11-03 10:20,-203.5,3.5");
-    const map = guessTradeMapping(rows[0]);
-    expect(map).toMatchObject({ symbol: 0, side: 1, qty: 2, entry: 3, exit: 4, openedAt: 5, closedAt: 6, pnl: 7, fees: 8 });
-    const { trades, skipped } = rowsToTrades(rows, map);
-    expect(skipped).toHaveLength(0);
-    expect(trades[1]).toMatchObject({ symbol: "NQ", side: "short", qty: 1, pnl: -203.5, openedAt: "2026-11-03T10:00:00" });
-  });
-  it("computes P&L from prices when the column is missing, using futures multipliers", () => {
-    const rows = parseCSV("Date;Instrument;Direction;Contracts;Entry;Exit\n03.11.2026 09:35;ESZ6;Long;1;6000,00;6002,50\n03.11.2026 10:35;AAPL;Short;10;230;229");
-    const { trades } = rowsToTrades(rows, guessTradeMapping(rows[0]));
-    expect(trades[0].pnl).toBe(125);
-    expect(trades[1].pnl).toBe(10);
-    expect(trades[0].openedAt).toBe("2026-11-03T09:35:00");
-  });
-  it("skips rows it cannot use and gives a reason", () => {
-    const rows = parseCSV("Date,Symbol,PnL\n,ES,10\n2026-11-03,ES,\n2026-11-03,ES,5");
-    const r = rowsToTrades(rows, guessTradeMapping(rows[0]));
-    expect(r.trades).toHaveLength(1);
-    expect(r.skipped.map((s) => s.row)).toEqual([1, 2]);
-  });
-  it("gives stable ids so re-importing doesn't duplicate", () => {
-    const rows = parseCSV("Date,Symbol,PnL\n2026-11-03,ES,10");
-    expect(rowsToTrades(rows, guessTradeMapping(rows[0])).trades[0].id).toBe(rowsToTrades(rows, guessTradeMapping(rows[0])).trades[0].id);
-  });
-});
-
 describe("health CSV", () => {
   it("reads a Garmin Connect sleep report export", () => {
     const rows = parseCSV("Date,Score,Resting Heart Rate,Body Battery,HRV Status,Quality,Duration\n2026-11-24,82,49,78,61,Good,7h 42min\n2026-11-25,64,53,55,48,Fair,6h 05min");
-    expect(sniffCSV(rows)).toBe("health");
     const days = rowsToHealth(rows);
     expect(days).toHaveLength(2);
     expect(days[0]).toMatchObject({ date: "2026-11-24", sleepScore: 82, rhr: 49, bodyBattery: 78, hrv: 61 });
     expect(days[1].sleepHours).toBeCloseTo(6.083, 2);
-  });
-  it("tells trade files from health files", () => {
-    expect(sniffCSV(parseCSV("Symbol,Qty,Price,PnL\nES,1,1,1"))).toBe("trades");
   });
 });
 

@@ -1,25 +1,21 @@
-import type { CheckIn, HealthDay, Trade } from "./types";
+import type { Account, AccountState, CheckIn, Decision, Flow, HealthDay, PnlParts, PositionTrip, Trade, ValuePoint } from "./types";
+import { markToMarket } from "./portfolio";
 import { readinessSeries } from "./readiness";
-import { addDays, clamp, gauss, mulberry32, parseISODate, today } from "./stats";
+import { addDays, clamp, gauss, mulberry32, parseISODate, toISODate, today } from "./stats";
+import { tripsToTrades } from "./positions";
+import { dailyFromSeries } from "./history";
 
 /*
- * Synthetic, clearly-labelled demo data: 180 days of Garmin-style wellness
- * metrics and a futures/equities journal whose results depend on the body
- * state — so every screen has something real to show before you import.
+ * Synthetic, clearly-labelled demo data: 180 days of Garmin-style wellness metrics and a
+ * Hyperliquid account traded the way a swing/position trader does (positions held for hours to
+ * weeks), whose results depend on the body state on the morning each position was opened, so
+ * every screen has something real to show before you connect anything.
  */
 
-interface Instrument { sym: string; mult: number; px: number; qty: [number, number] }
-const INSTRUMENTS: Instrument[] = [
-  { sym: "ES", mult: 50, px: 6120, qty: [1, 3] },
-  { sym: "NQ", mult: 20, px: 21800, qty: [1, 2] },
-  { sym: "CL", mult: 1000, px: 71, qty: [1, 2] },
-  { sym: "GC", mult: 100, px: 2680, qty: [1, 2] },
-  { sym: "NVDA", mult: 1, px: 142, qty: [60, 220] },
-  { sym: "AAPL", mult: 1, px: 231, qty: [40, 160] },
-  { sym: "TSLA", mult: 1, px: 348, qty: [30, 120] },
-];
+interface Market { coin: string; px: number }
+const MARKETS: Market[] = [{ coin: "BTC", px: 96_000 }, { coin: "ETH", px: 3_350 }, { coin: "SOL", px: 188 }, { coin: "HYPE", px: 38 }];
 
-export interface DemoData { health: HealthDay[]; trades: Trade[]; checkins: CheckIn[] }
+export interface DemoData { health: HealthDay[]; trades: Trade[]; checkins: CheckIn[]; trips: PositionTrip[] }
 
 export function generateDemo(endDate = today(), days = 180, seed = 7): DemoData {
   const rand = mulberry32(seed);
@@ -71,70 +67,212 @@ export function generateDemo(endDate = today(), days = 180, seed = 7): DemoData 
   }
 
   const ready = readinessSeries(health);
-  const trades: Trade[] = [];
   const checkins: CheckIn[] = [];
-  let id = 0;
+  const trips: PositionTrip[] = [];
+  const now = Math.min(Date.now(), new Date(`${endDate}T20:00:00`).getTime());
+  const H = 3_600_000, D = 24 * H;
 
   for (const h of health) {
-    const dow = parseISODate(h.date).getDay();
-    const i = Math.round((parseISODate(endDate).getTime() - parseISODate(h.date).getTime()) / 86_400_000);
-    if (dow === 0 || dow === 6 || (i <= travel[0] && i >= travel[1]) || rand() < 0.06) continue;
+    const i = Math.round((parseISODate(endDate).getTime() - parseISODate(h.date).getTime()) / D);
     const r = ready.get(h.date);
     if (!r) continue;
-
     if (rand() < 0.62) checkins.push({
       date: h.date,
       focus: Math.round(clamp(r.score + N() * 14, 5, 100)),
       calm: Math.round(clamp(r.score - (r.mood === "stressed" ? 18 : 0) + N() * 14, 5, 100)),
     });
+    if (i <= travel[0] && i >= travel[1]) continue;
 
-    const e = (r.score - 60) / 40;
-    const moodAdj = { calm: 0.09, balanced: 0.02, energised: -0.03, stressed: -0.11, low: -0.07 }[r.mood];
+    // Opening a position is a decision made a few times a week; wired or stressed mornings tempt more.
+    const pOpen = 0.6 + (r.mood === "energised" ? 0.2 : 0) + (r.mood === "stressed" ? 0.14 : 0) - (r.mood === "low" ? 0.14 : 0);
+    if (rand() >= pOpen) continue;
+    const openedAt = new Date(`${h.date}T00:00:00`).getTime() + (8 + rand() * 13) * H;
+    if (openedAt > now - H) continue;
+    if (trips.filter((t) => t.openedAt <= openedAt && (t.closedAt ?? Infinity) > openedAt).length >= 5) continue;
+
+    const kind = rand();
+    const hold = kind < 0.22 ? (2 + rand() * 18) * H : kind < 0.85 ? (1 + rand() * 9) * D : (14 + rand() * 36) * D;
+    const lastLoss = [...trips].filter((t) => t.closedAt && t.closedAt <= openedAt && t.pnl < 0).sort((x, y) => y.closedAt! - x.closedAt!)[0];
     const hot = r.mood === "stressed" || r.mood === "energised";
-    let n = Math.round(3 + N() * 1.2 + (r.mood === "energised" ? 2.2 : 0) + (r.mood === "stressed" ? 1.6 : 0) - (r.mood === "low" ? 0.8 : 0));
-    n = clamp(n, 1, 11);
-    if (i === 0) n = Math.min(n, 2); // today: the session is still young
+    const revenge = !!lastLoss && openedAt - lastLoss.closedAt! < 48 * H && hot && rand() < 0.6;
+    const e = (r.score - 60) / 40;
+    const moodAdj = { calm: 0.1, balanced: 0.03, energised: -0.04, stressed: -0.12, low: -0.08 }[r.mood];
+    const shortSleep = (h.sleepHours ?? 7) < 6.4 ? 0.1 : 0;
+    const win = rand() < clamp(0.5 + 0.18 * e + moodAdj - shortSleep - (revenge ? 0.1 : 0), 0.18, 0.82);
 
-    let t = 9 * 60 + 35 + rand() * 25;
-    let prevLoss = false, prevSize = 1;
-    for (let k = 0; k < n; k++) {
-      const revenge = prevLoss && hot && rand() < 0.6;
-      const size = revenge ? Math.min(2.4, prevSize * (1.45 + rand() * 0.4)) : 1;
-      const shortSleep = (h.sleepHours ?? 7) < 6.4 ? 0.09 : 0;
-      const p = clamp(0.5 + 0.13 * e + moodAdj - shortSleep - (revenge ? 0.1 : 0), 0.2, 0.8);
-      const win = rand() < p;
-      const inst = INSTRUMENTS[Math.floor(rand() * INSTRUMENTS.length)];
-      const baseQty = inst.qty[0] + Math.floor(rand() * (inst.qty[1] - inst.qty[0] + 1));
-      const qty = Math.max(1, Math.round(baseQty * size));
-      const riskPerUnit = 120 / baseQty;
-      const R = riskPerUnit * qty;
-      const gross = win ? R * (1.15 + Math.abs(N()) * 0.7) : -R * (0.8 + Math.abs(N()) * 0.3);
-      const fees = inst.mult > 1 ? 4.2 * qty : 0.005 * qty;
-      const pnl = round(gross - fees, 2);
-      const side = rand() < 0.55 ? "long" : "short";
-      const entry = round(inst.px * (1 + N() * 0.015), 2);
-      const move = (gross / (qty * inst.mult)) * (side === "long" ? 1 : -1);
-      const hold = 4 + rand() * 38;
-      const open = clockAt(h.date, t), close = clockAt(h.date, t + hold);
-      trades.push({
-        id: `demo-${++id}`, openedAt: open, closedAt: close, symbol: inst.sym, side, qty, entry,
-        exit: round(entry + move, 2), pnl, fees: round(fees, 2), risk: round(R, 2),
-        followedPlan: !(revenge || (hot && rand() < 0.15)), source: "demo",
-      });
-      prevLoss = !win; prevSize = size;
-      t += hold + (prevLoss && hot ? 2 + rand() * 7 : 18 + rand() * 45);
-      if (t > 15 * 60 + 45) break;
-    }
+    const m = MARKETS[Math.floor(rand() * MARKETS.length)];
+    const side = rand() < 0.58 ? "long" : "short";
+    const notional = (4_000 + rand() * 8_000) * (revenge ? 1.5 + rand() * 0.4 : 1);
+    const R = notional * (0.035 + rand() * 0.02);
+    const gross = win ? R * (1.1 + Math.abs(N()) * 0.9) : -R * (0.7 + Math.abs(N()) * 0.4);
+    const entry = round(m.px * (1 + N() * 0.06), m.px > 1000 ? 1 : 3);
+    const size = round(notional / entry, 4);
+    const added = rand() < 0.3, reduced = rand() < 0.35;
+    const maxSize = round(size * (added ? 1.5 : 1), 4);
+    const exit = round(entry * (1 + (gross / (maxSize * entry)) * (side === "long" ? 1 : -1)), m.px > 1000 ? 1 : 3);
+    const closedAt = openedAt + hold;
+    const open = closedAt > now;
+    const sgn = side === "long" ? 1 : -1;
+    const decisions: Decision[] = [{ t: openedAt, kind: "open", size: sgn * size, px: entry }];
+    if (added && openedAt + hold * 0.3 < now) decisions.push({ t: openedAt + hold * 0.3, kind: "add", size: sgn * size * 0.5, px: round(entry * (1 + N() * 0.01), 3) });
+    if (reduced && openedAt + hold * 0.7 < now) decisions.push({ t: openedAt + hold * 0.7, kind: "reduce", size: -sgn * maxSize * 0.5, px: round((entry + exit) / 2, 3) });
+    if (!open) decisions.push({ t: closedAt, kind: "close", size: -sgn * maxSize * (reduced ? 0.5 : 1), px: exit });
+    const until = Math.min(closedAt, now);
+    const fees = round(notional * 0.00045 * decisions.length, 2);
+    const funding = round(-notional * 0.0001 * 3 * ((until - openedAt) / D) * (side === "long" ? 1 : -0.35) + N() * 2, 2);
+    const frac = open ? (now - openedAt) / hold : 1;
+    const realized = open ? 0 : round(gross, 2);
+    const unrealized = open ? round(gross * frac + notional * 0.01 * N(), 2) : undefined;
+    trips.push({
+      id: `demo:${m.coin}:${Math.round(openedAt)}`, accountId: DEMO_HL_ID, coin: m.coin, side, openedAt, closedAt: open ? undefined : closedAt,
+      decisions, maxSize, entry, exit: open ? undefined : exit, realized, fees, funding, unrealized,
+      pnl: round(realized - fees + funding + (unrealized ?? 0), 2),
+    });
   }
-  return { health, trades, checkins };
+  const trades = tripsToTrades(trips, localIso, "demo");
+  return { health, trades, checkins, trips };
 }
 
-function clockAt(date: string, minutes: number): string {
-  const h = Math.floor(minutes / 60), m = Math.floor(minutes % 60), s = Math.floor((minutes * 60) % 60);
-  return `${date}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
+const localIso = (ms: number) => {
+  const d = new Date(ms), p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
 
 function round(v: number, d = 0) {
   const f = 10 ** d;
   return Math.round(v * f) / f;
+}
+
+export const DEMO_HL_ID = "demo-hyperliquid";
+export const DEMO_WALLET_ID = "demo-wallet";
+
+/** Wraps the demo journal as a Hyperliquid-style account, plus a passive ETH/USDC wallet. */
+export function demoAccounts(d: DemoData, endDate = today(), seed = 11): { accounts: Account[]; states: Record<string, AccountState> } {
+  const rand = mulberry32(seed);
+  const added = d.health[0]?.date ?? endDate;
+  const accounts: Account[] = [
+    { id: DEMO_HL_ID, kind: "hyperliquid", label: "Demo perps", addresses: ["0x0000000000000000000000000000000000000d3e"], inEdge: true, addedAt: added, demo: true },
+    { id: DEMO_WALLET_ID, kind: "evm", label: "Demo wallet", addresses: ["0x000000000000000000000000000000000000d3e0"], chains: ["ethereum", "base"], inEdge: false, addedAt: added, demo: true },
+  ];
+
+  const perps = demoPerps(d, endDate, rand);
+
+  // wallet: ETH on a random walk, USDC flat
+  const price = new Map<string, number>(), bal = new Map<string, number>();
+  let px = 3050;
+  for (let i = 179; i >= 0; i--) {
+    const date = addDays(endDate, -i);
+    px *= 1 + gauss(rand) * 0.028 + 0.0006;
+    price.set(date, round(px, 2));
+    if (i === 179) bal.set(date, 3.1);
+    if (i === 96) bal.set(date, 4.25); // a deposit: changes value, not P&L
+  }
+  const mtm = markToMarket(bal, price, addDays(endDate, -179), endDate);
+  const usdc = 8000;
+  const walletEquity = mtm.equity.map((e) => ({ date: e.date, value: round(e.value + usdc, 2) }));
+  const last = price.get(endDate)!;
+  const wallet: AccountState = {
+    accountId: DEMO_WALLET_ID, syncedAt: new Date().toISOString(), value: round(4.25 * last + usdc, 2), positions: [],
+    holdings: [
+      { asset: "ETH", chain: "ethereum", amount: 3.1, price: last, value: round(3.1 * last, 2) },
+      { asset: "ETH", chain: "base", amount: 1.15, price: last, value: round(1.15 * last, 2) },
+      { asset: "USDC", chain: "base", amount: usdc, price: 1, value: usdc },
+    ],
+    daily: mtm.daily.map((x) => ({ ...x, pnl: round(x.pnl, 2) })), equity: walletEquity, trades: [], snapshots: [],
+  };
+  return { accounts, states: { [DEMO_HL_ID]: perps, [DEMO_WALLET_ID]: wallet } };
+}
+
+/**
+ * The demo Hyperliquid account as the tracker would see it: a value/P&L history every 4 hours
+ * (cash from closed positions, fees and funding, open positions marked to market, an HLP vault
+ * and some spot HYPE), deposits and withdrawals, and the positions themselves.
+ */
+function demoPerps(d: DemoData, endDate: string, rand: () => number): AccountState {
+  const H = 3_600_000, D = 24 * H;
+  const now = Math.min(Date.now(), new Date(`${endDate}T20:00:00`).getTime());
+  const start = new Date(`${d.health[0]?.date ?? endDate}T06:00:00`).getTime();
+  const flows: Flow[] = [
+    { t: start, usd: 20_000, kind: "deposit", asset: "USDC", amount: 20_000, detail: "Bridge deposit" },
+    { t: now - 96 * D, usd: 5_000, kind: "deposit", asset: "USDC", amount: 5_000, detail: "Bridge deposit" },
+    { t: now - 30 * D + 5 * H, usd: -3_000, kind: "withdrawal", asset: "USDC", amount: 3_000, detail: "Withdrawal (fee $1)" },
+  ];
+  const vaultFrom = now - 120 * D, spotFrom = now - 60 * D;
+  // HLP vault: slow, mostly positive daily returns. HYPE: a random walk.
+  const vaultEq = new Map<number, number>(), hype = new Map<number, number>();
+  let ve = 4_000, px = 31;
+  for (let t = start; t <= now + D; t += D) {
+    const day = Math.floor(t / D);
+    if (t >= vaultFrom) ve *= 1 + 0.0007 + gauss(rand) * 0.003;
+    px *= 1 + 0.0012 + gauss(rand) * 0.045;
+    vaultEq.set(day, ve); hype.set(day, px);
+  }
+  const hypeQty = 150;
+  const hypeAtBuy = hype.get(Math.floor(spotFrom / D))!;
+  const trips = d.trips;
+  const valueAt = (t: number) => {
+    const day = Math.floor(t / D);
+    let cash = flows.filter((f) => f.t <= t).reduce((s, f) => s + f.usd, 0);
+    let unreal = 0;
+    for (const tr of trips) {
+      if (tr.openedAt > t) continue;
+      const end = tr.closedAt ?? now;
+      const frac = Math.min(1, (t - tr.openedAt) / Math.max(1, end - tr.openedAt));
+      cash += tr.funding * frac - tr.fees * (tr.closedAt && t >= tr.closedAt ? 1 : 0.5);
+      if (tr.closedAt && t >= tr.closedAt) cash += tr.realized;
+      else {
+        const final = tr.closedAt ? tr.realized : (tr.unrealized ?? 0);
+        unreal += final * frac + Math.sin(frac * Math.PI * 3 + tr.openedAt / D) * Math.abs(final) * 0.25 * (1 - frac);
+      }
+    }
+    let vault = 0, spot = 0;
+    if (t >= vaultFrom) { cash -= 4_000; vault = vaultEq.get(day) ?? ve; }
+    if (t >= spotFrom) { cash -= hypeQty * hypeAtBuy; spot = hypeQty * (hype.get(day) ?? px); }
+    return { perp: cash + unreal, vault, spot, unreal };
+  };
+  const series: ValuePoint[] = [];
+  for (let t = start; t <= now; t += 4 * H) {
+    const v = valueAt(t);
+    const total = v.perp + v.vault + v.spot;
+    const net = flows.filter((f) => f.t <= t).reduce((s, f) => s + f.usd, 0);
+    series.push({ t, v: round(total, 2), p: round(total - net, 2) });
+  }
+  const last = valueAt(now);
+  const lastTotal = last.perp + last.vault + last.spot;
+  series.push({ t: now, v: round(lastTotal, 2), p: round(lastTotal - flows.reduce((s, f) => s + f.usd, 0), 2) });
+
+  // Hourly realised/fees/funding, and per-day components.
+  const parts = new Map<number, PnlParts>();
+  const part = (t: number) => { const h = Math.floor(t / H) * H; return parts.get(h) ?? (parts.set(h, [h, 0, 0, 0]), parts.get(h)!); };
+  for (const tr of trips) {
+    for (const dec of tr.decisions) part(dec.t)[2] += tr.fees / tr.decisions.length;
+    if (tr.closedAt) part(tr.closedAt)[1] += tr.realized;
+    const end = Math.min(tr.closedAt ?? now, now), days = Math.max(1, Math.round((end - tr.openedAt) / D));
+    for (let k = 0; k < days; k++) part(tr.openedAt + ((k + 0.5) / days) * (end - tr.openedAt))[3] += tr.funding / days;
+  }
+  const comp = new Map<string, { realized: number; fees: number; funding: number; trades: number }>();
+  for (const [t, r, f, fu] of parts.values()) {
+    const day = toISODate(new Date(t));
+    const c = comp.get(day) ?? { realized: 0, fees: 0, funding: 0, trades: 0 };
+    c.realized += r; c.fees += f; c.funding += fu;
+    comp.set(day, c);
+  }
+  for (const tr of trips) if (tr.closedAt) { const c = comp.get(toISODate(new Date(tr.closedAt))); if (c) c.trades++; }
+  const daily = dailyFromSeries(series).map((x) => {
+    const c = comp.get(x.date);
+    return { date: x.date, pnl: round(x.pnl, 2), value: x.value, ...(c ? { realized: round(c.realized, 2), fees: round(c.fees, 2), funding: round(c.funding, 2), moves: round(x.pnl - c.realized + c.fees - c.funding, 2), ...(c.trades ? { trades: c.trades } : {}) } : { moves: round(x.pnl, 2) }) };
+  });
+  const open = trips.filter((t) => t.closedAt === undefined);
+  const mark = (t: PositionTrip) => (t.entry ?? 0) + (t.unrealized ?? 0) / (t.maxSize * (t.side === "long" ? 1 : -1));
+  const hypeNow = hype.get(Math.floor(now / D)) ?? px;
+  return {
+    accountId: DEMO_HL_ID, syncedAt: new Date().toISOString(), value: round(lastTotal, 2), unrealized: round(last.unreal + hypeQty * (hypeNow - hypeAtBuy), 2),
+    positions: open.map((t) => ({ coin: t.coin, size: t.side === "long" ? t.maxSize : -t.maxSize, entry: t.entry, value: round(t.maxSize * mark(t), 2), unrealized: t.unrealized })),
+    holdings: [{ asset: "HYPE", chain: "Hyperliquid spot", amount: hypeQty, price: round(hypeNow, 3), value: round(hypeQty * hypeNow, 2) }],
+    vaults: [{ name: "Hyperliquidity Provider (HLP)", address: "0xdfc24b077bc1425ad1dea75bcb6f8158e10df303", equity: round(last.vault, 2), allTimePnl: round(last.vault - 4_000, 2) }],
+    split: [{ label: "Perps", value: round(last.perp, 2) }, { label: "Spot", value: round(last.spot, 2) }, { label: "Vaults", value: round(last.vault, 2) }],
+    daily, equity: daily.map((x) => ({ date: x.date, value: x.value })), trades: d.trades.map((t) => ({ ...t, accountId: DEMO_HL_ID })), trips, series, flows,
+    parts: [...parts.values()].sort((x, y) => x[0] - y[0]), snapshots: [],
+    notes: ["Demo data: generated, not a real account."],
+  };
 }

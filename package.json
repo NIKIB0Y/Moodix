@@ -1,33 +1,38 @@
 {
   "name": "moodix",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Garmin health trends meet your trading journal.",
   "scripts": {
     "dev": "vite",
     "app": "node electron/dev.mjs",
-    "start": "vite build && electron .",
-    "build": "tsc -p tsconfig.json && vite build",
-    "test": "vitest run && python tests/test_garmin_sync.py",
+    "start": "npm run build && electron .",
+    "build": "tsc -p tsconfig.json && vite build && node tools/build-main.mjs",
+    "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "dist": "npm run build && electron-builder --linux AppImage",
-    "dist:pacman": "npm run build && electron-builder --linux pacman",
+    "dist": "node tools/bundle-tor.mjs && npm run build && electron-builder --linux AppImage",
     "icon": "node tools/make-icon.mjs",
-    "test:js": "vitest run"
+    "build:main": "node tools/build-main.mjs",
+    "bundle:tor": "node tools/bundle-tor.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
+    "@scure/bip32": "^2.4.0",
+    "@scure/btc-signer": "^2.4.1",
     "fflate": "^0.8.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "undici": "^8.13.1"
   },
   "devDependencies": {
+    "@scure/bip39": "^2.4.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "jsdom": "^29.1.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
@@ -58,7 +63,13 @@
       "synopsis": "Garmin health trends meet your trading journal",
       "executableName": "moodix",
       "syncDesktopName": true
-    }
+    },
+    "extraResources": [
+      {
+        "from": "vendor/tor/linux-x64",
+        "to": "tor/linux-x64"
+      }
+    ]
   },
   "desktopName": "moodix.desktop"
 }

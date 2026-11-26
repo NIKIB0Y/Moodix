@@ -124,7 +124,7 @@ function walk(v: Json, acc: GarminAccumulator, source: HealthSource, depth = 0) 
 }
 
 /** Parses one JSON document (any file from the export, or moodix-garmin.json). */
-export function readGarminJSON(json: Json, acc: GarminAccumulator) {
+export function readGarminJSON(json: Json, acc: GarminAccumulator, source: HealthSource = "garmin-export") {
   acc.files++;
   if (isRec(json) && json.moodix && Array.isArray(json.days)) {
     for (const d of json.days as Json[]) {
@@ -135,7 +135,7 @@ export function readGarminJSON(json: Json, acc: GarminAccumulator) {
     acc.kinds.add("Moodix sync file");
     return;
   }
-  walk(json, acc, "garmin-export");
+  walk(json, acc, source);
 }
 
 export function finish(acc: GarminAccumulator): HealthDay[] {
