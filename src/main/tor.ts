@@ -75,6 +75,8 @@ export class TorManager extends EventEmitter {
     mkdirSync(join(dataDir, "data"), { recursive: true, mode: 0o700 });
     chmodSync(join(dataDir, "data"), 0o700);
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: dataDir };
+    // Windows: networking (Winsock) won't start without these.
+    if (process.platform === "win32") for (const k of ["SystemRoot", "SYSTEMROOT", "windir", "SystemDrive", "TEMP", "TMP"]) if (process.env[k]) env[k] = process.env[k];
     if (existsSync(tor.libDir)) env.LD_LIBRARY_PATH = tor.libDir;
     this.set({ state: "starting", progress: 0, message: "Starting Tor…", host: "127.0.0.1", port: undefined, source: "builtin" });
 
@@ -96,7 +98,8 @@ export class TorManager extends EventEmitter {
       }
       this.child = child;
       let lineBuf = "";
-      const onLine = (line: string) => {
+      const onLine = (raw: string) => {
+        const line = raw.replace(/\r$/, ""); // Windows line endings
         const port = line.match(/Opened Socks listener connection \(ready\) on 127\.0\.0\.1:(\d+)/);
         if (port) this.set({ port: Number(port[1]) });
         const boot = line.match(/Bootstrapped (\d+)%[^:]*: (.*)$/);

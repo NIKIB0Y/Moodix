@@ -13,10 +13,14 @@ printf 'nameserver 10.53.53.53\noptions attempts:1 timeout:1\n' > "$OUT/resolv.c
 mount --bind "$OUT/resolv.conf" /etc/resolv.conf
 python3 -I "$ROOT/tools/leak/sniffer.py" "$OUT/packets.jsonl" & SNIFF=$!
 python3 -I "$ROOT/tools/leak/socks_logger.py" 19050 "$OUT/socks.jsonl" & SOCKS=$!
-sleep 1
+# wait until the stand-in Tor answers (slow starts made a run prove nothing)
+for _ in $(seq 1 50); do python3 -c 'import socket; socket.create_connection(("127.0.0.1", 19050), 0.2).close()' 2>/dev/null && break; sleep 0.2; done
+sleep 0.5
 cd "$ROOT"
 JS="window.__LEAK_TOR__ = '$MODE'; $(cat tools/leak/scenario.js)"
-MOODIX_PROFILE="$OUT/profile" MOODIX_SCREENSHOT="$OUT/screen.png" MOODIX_SHOT_DUMP="$OUT/dump.json" MOODIX_SHOT_SETTLE=1500 MOODIX_SHOT_JS="$JS" \
-  timeout 420 ./node_modules/.bin/electron . --no-sandbox > "$OUT/electron.log" 2>&1 || true
+# A Windows build under Wine needs Windows paths (Electron rejects "/tmp/…" there).
+P() { case "${MOODIX_LEAK_APP:-}" in wine\ *) winepath -w "$1" 2>/dev/null ;; *) echo "$1" ;; esac; }
+MOODIX_PROFILE="$(P "$OUT/profile")" MOODIX_SCREENSHOT="$(P "$OUT/screen.png")" MOODIX_SHOT_DUMP="$(P "$OUT/dump.json")" MOODIX_SHOT_SETTLE=1500 MOODIX_SHOT_JS="$JS" \
+  timeout 420 ${MOODIX_LEAK_APP:-./node_modules/.bin/electron .} --no-sandbox > "$OUT/electron.log" 2>&1 || true
 sleep 1
 kill $SNIFF $SOCKS 2>/dev/null || true

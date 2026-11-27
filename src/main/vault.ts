@@ -149,5 +149,15 @@ function writeAtomic(file: string, contents: string) {
   } finally {
     closeSync(fd);
   }
-  renameSync(tmp, file);
+  // On Windows a virus scanner can hold the file for a moment; try again briefly.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(tmp, file);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (attempt >= 10 || !["EPERM", "EBUSY", "EACCES"].includes(String(code))) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * (attempt + 1));
+    }
+  }
 }

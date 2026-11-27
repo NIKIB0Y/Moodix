@@ -7,16 +7,17 @@
 <p align="center">
   <b>Know your state before you trade.</b><br>
   Your Garmin health data and your crypto accounts, side by side.<br>
-  On Linux and Android. Encrypted on your device. Synced over Tor. No account, no cloud, no telemetry.
+  On Linux, Android and Windows. Encrypted on your device. Synced over Tor. No account, no cloud, no telemetry.
 </p>
 
 <p align="center">
   <a href="https://github.com/NIKIB0Y/Moodix/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/download-Linux%20AppImage-1f6feb?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/NIKIB0Y/Moodix/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/download-Windows-0078d4?style=for-the-badge&logo=windows&logoColor=white"></a>
   <a href="https://github.com/NIKIB0Y/Moodix/releases/latest"><img alt="Download for Android" src="https://img.shields.io/badge/download-Android%20APK-1a7f37?style=for-the-badge&logo=android&logoColor=white"></a>
 </p>
 
 <p align="center">
-  <img alt="Version 0.3.0" src="https://img.shields.io/badge/version-0.3.0-30c8a3">
+  <img alt="Version 0.3.1" src="https://img.shields.io/badge/version-0.3.1-30c8a3">
   <img alt="Tor built in" src="https://img.shields.io/badge/Tor-built%20in-7d4698?logo=torproject&logoColor=white">
   <img alt="Vault: AES-256-GCM + scrypt" src="https://img.shields.io/badge/vault-AES--256--GCM%20%2B%20scrypt-2a67e5">
   <img alt="Leak-tested" src="https://img.shields.io/badge/network-leak--tested-1a7f37">
@@ -145,29 +146,41 @@ Prices for BTC, ETH, SOL and BNB come from Hyperliquid's public daily candles. W
 
 ## Install
 
-**Linux (x86_64).** Download `Moodix-0.3.0.AppImage` from the [latest release](https://github.com/NIKIB0Y/Moodix/releases/latest), then:
+**Linux (x86_64).** Download `Moodix-0.3.1.AppImage` from the [latest release](https://github.com/NIKIB0Y/Moodix/releases/latest), then:
 
 ```bash
-chmod +x Moodix-0.3.0.AppImage
+chmod +x Moodix-0.3.1.AppImage
 ```
 
 ```bash
-./Moodix-0.3.0.AppImage
+./Moodix-0.3.1.AppImage
 ```
 
 Optional: check the download against `SHA256SUMS` from the same release.
 
 ```bash
-sha256sum -c SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
 ```
 
 AppImages need FUSE 2; on recent Ubuntu, install `libfuse2` once. To put Moodix in your app launcher, use AppImageLauncher or Gear Lever, or `tools/install-desktop.sh` from a clone of this repo.
 
 On first start you choose a password (there's no reset, by design), then connect Garmin and add accounts, or look around with demo data first.
 
+### Windows
+
+**Windows 10 or 11 (x64).** Download `Moodix-0.3.1-windows-setup.exe` from the [latest release](https://github.com/NIKIB0Y/Moodix/releases/latest) and run it: it installs for your user only (no admin rights) and adds a Start-menu shortcut. Prefer no install? `Moodix-0.3.1-windows-portable.exe` runs as it is.
+
+The Windows build isn't code-signed yet, so SmartScreen may say *Windows protected your PC*: choose **More info → Run anyway**. Check the download first in PowerShell (compare with `SHA256SUMS`):
+
+```powershell
+Get-FileHash .\Moodix-0.3.1-windows-setup.exe -Algorithm SHA256
+```
+
+Your vault is `%APPDATA%\Moodix\vault.mdxvault`; uninstalling Moodix keeps it.
+
 ### Android
 
-**Android 8 or newer.** Download `Moodix-0.3.0-android-arm64.apk` from the [latest release](https://github.com/NIKIB0Y/Moodix/releases/latest) (almost every phone; `…-android-universal.apk` also covers x86_64 devices), open it and allow your browser or file manager to install apps when Android asks.
+**Android 8 or newer.** Download `Moodix-0.3.1-android-arm64.apk` from the [latest release](https://github.com/NIKIB0Y/Moodix/releases/latest) (almost every phone; `…-android-universal.apk` also covers x86_64 devices), open it and allow your browser or file manager to install apps when Android asks.
 
 It's the same app: the same UI, and the same backend (vault, network guard, Tor, Garmin, sync) on the same Node version as the desktop app. Before installing, you can check the APK is ours: its signing certificate's SHA-256 fingerprint is
 
@@ -175,7 +188,7 @@ It's the same app: the same UI, and the same backend (vault, network guard, Tor,
 BE:65:53:BB:F1:3A:EE:6A:F7:0E:9A:C2:C5:3B:44:39:3D:92:C8:03:3E:F8:5E:2C:AC:A2:66:87:D9:9F:AD:ED
 ```
 
-(`apksigner verify --print-certs Moodix-0.3.0-android-arm64.apk`, or an app like AppVerifier). Updates are signed with the same key. Uninstalling deletes the vault with the app, so export an encrypted backup first.
+(`apksigner verify --print-certs Moodix-0.3.1-android-arm64.apk`, or an app like AppVerifier). Updates are signed with the same key. Uninstalling deletes the vault with the app, so export an encrypted backup first.
 
 <details>
 <summary><b>Build the Android app yourself</b></summary>
@@ -213,6 +226,10 @@ npm run dist       # bundles Tor and builds release/Moodix-<version>.AppImage
 ```
 
 ```bash
+npm run dist:win   # Windows Tor + setup and portable .exe (cross-builds from Linux)
+```
+
+```bash
 tools/install-desktop.sh   # copies the AppImage to ~/.local/bin and adds a launcher entry
 ```
 
@@ -231,7 +248,7 @@ tools/install-desktop.sh   # copies the AppImage to ~/.local/bin and adds a laun
 <details>
 <summary><b>The details</b>: vault, Tor, Garmin without Tor, unlinkable addresses, the leak test</summary>
 
-**Encrypted vault.** All data (health, accounts, Garmin tokens, settings) is one file, `~/.config/Moodix/vault.mdxvault`:
+**Encrypted vault.** All data (health, accounts, Garmin tokens, settings) is one file, `~/.config/Moodix/vault.mdxvault` (Windows: `%APPDATA%\Moodix\vault.mdxvault`; Android: the app's private storage):
 - key = scrypt(password, 16-byte salt, N=2¹⁷, r=8, p=1) — 128 MiB and about half a second per guess
 - AES-256-GCM with a fresh IV on every save; the header (KDF parameters, salt) is authenticated, so it can't be swapped for weaker settings
 - atomic writes, file mode 0600; the key lives only in memory and is zeroed on lock
@@ -270,7 +287,7 @@ No. It only ever sees public addresses. It never asks for private keys or seed p
 <details>
 <summary><b>Where is my data, and who can see it?</b></summary>
 
-In one encrypted file, `~/.config/Moodix/vault.mdxvault`. Nobody else: Moodix has no server, no account and no analytics. Export an encrypted backup from Security whenever you like; it opens only with your password.
+In one encrypted file: `~/.config/Moodix/vault.mdxvault` on Linux, `%APPDATA%\Moodix\vault.mdxvault` on Windows, the app's private storage on Android. Nobody else: Moodix has no server, no account and no analytics. Export an encrypted backup from Security whenever you like; it opens only with your password.
 </details>
 
 <details>
@@ -303,7 +320,7 @@ No. Moodix shows patterns in your own data: how your body's state lined up with 
 - [x] Garmin: sleep, HRV, naps, SpO2, skin temperature, VO2 max, training
 - [x] Hyperliquid, dYdX, EVM, Bitcoin (xpub) and Solana
 - [x] Android app (same backend, same privacy guarantees)
-- [ ] Windows
+- [x] Windows (installer and portable)
 
 ## For developers
 
@@ -352,7 +369,8 @@ The Android tests need an emulator with a Google APIs image (rootable, not Play 
 - Garmin has no public API for individuals. The sign-in follows the Connect app (as the open-source `garth` library does) and is tested against a local mock of that flow, not against a live account in this repo. Garmin can change it at any time.
 - Hyperliquid's API serves only the last 10,000 fills (older positions show as partial) and its older account history comes in ~2-week steps. Spot tokens without a USDC market aren't valued. dYdX tracks subaccount 0 and has no position history, so it doesn't feed Edge or Rules.
 - Bitcoin multisig keys (Ypub/Zpub) aren't supported. Solana's public RPC rate-limits shared Tor exits; Moodix paces and retries on fresh circuits, and long histories fill in over a few syncs.
-- The bundled Tor is the system build plus its libraries (glibc excluded); Windows will need the Tor Expert Bundle in `vendor/tor/win32-x64/`.
+- The Linux build bundles the system's Tor plus its libraries (glibc excluded); Windows and Android bundle the Tor Project's own builds (`tools/fetch-tor-windows.sh`, `tools/android/fetch-tor.sh`).
+- The Windows build isn't code-signed, so SmartScreen warns on first start. It's tested under Wine (the leak test passes there in all three modes), not yet on a real Windows machine.
 
 ---
 

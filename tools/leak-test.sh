@@ -5,6 +5,8 @@
 # allows only DNS for Garmin's own hostnames outside the proxy. The run with Tor
 # off is the control (it must show leaks, proving the capture works).
 # Usage: tools/leak-test.sh [outdir]
+# MOODIX_LEAK_APP runs another build instead of the dev one, e.g. the Windows build under Wine:
+#   WINEPREFIX=~/.wine-moodix MOODIX_LEAK_APP="wine release/win-unpacked/Moodix.exe" tools/leak-test.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-$(mktemp -d)}"
